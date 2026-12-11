@@ -38,12 +38,20 @@ type WorkLog = {
   kilometers: number;
 };
 
+type ChartPoint = {
+  label: string;
+  income: number;
+  expenses: number;
+};
+
 const ENTRIES_KEY = '@rendix/entries';
 const GOAL_KEY = '@rendix/daily-goal';
 const WORK_LOGS_KEY = '@rendix/work-logs';
+const PROFILE_KEY = '@rendix/driver-profile';
 const YELLOW = '#F5C400';
 const INCOME_SOURCES = ['Uber', '99', 'inDrive', 'Particular', 'Vai de Boa', 'Gorjetas'];
 const EXPENSE_SOURCES = ['Combustível', 'Alimentação', 'Pedágio', 'Estacionamento', 'Manutenção', 'Outros'];
+const FUEL_TYPES = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
 
 const currency = (amount: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amount);
@@ -104,9 +112,54 @@ function SectionTitle({ title, action }: { title: string; action?: () => void })
   );
 }
 
+function ActivityChart({ data }: { data: ChartPoint[] }) {
+  const maxValue = Math.max(1, ...data.flatMap((point) => [point.income, point.expenses]));
+
+  return (
+    <View style={styles.chartCard}>
+      <View style={styles.chartLegend}>
+        <View style={styles.chartLegendItem}>
+          <View style={[styles.chartLegendDot, styles.incomeChartDot]} />
+          <Text style={styles.chartLegendText}>Ganhos</Text>
+        </View>
+        <View style={styles.chartLegendItem}>
+          <View style={[styles.chartLegendDot, styles.expenseChartDot]} />
+          <Text style={styles.chartLegendText}>Despesas</Text>
+        </View>
+      </View>
+      <View style={styles.chartPlot}>
+        {data.map((point) => (
+          <View key={point.label} style={styles.chartColumn}>
+            <View style={styles.chartBars}>
+              <View
+                style={[
+                  styles.chartBar,
+                  styles.incomeChartBar,
+                  { height: `${Math.max((point.income / maxValue) * 100, point.income > 0 ? 6 : 2)}%` },
+                ]}
+              />
+              <View
+                style={[
+                  styles.chartBar,
+                  styles.expenseChartBar,
+                  { height: `${Math.max((point.expenses / maxValue) * 100, point.expenses > 0 ? 6 : 2)}%` },
+                ]}
+              />
+            </View>
+            <Text style={styles.chartLabel}>{point.label}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [workLogs, setWorkLogs] = useState<WorkLog[]>([]);
+  const [profileName, setProfileName] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [fuelType, setFuelType] = useState('');
   const [goal, setGoal] = useState(300);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
@@ -124,10 +177,11 @@ export default function App() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [storedEntries, storedGoal, storedWorkLogs] = await Promise.all([
+        const [storedEntries, storedGoal, storedWorkLogs, storedProfile] = await Promise.all([
           AsyncStorage.getItem(ENTRIES_KEY),
           AsyncStorage.getItem(GOAL_KEY),
           AsyncStorage.getItem(WORK_LOGS_KEY),
+          AsyncStorage.getItem(PROFILE_KEY),
         ]);
         if (storedEntries) {
           const parsed: unknown = JSON.parse(storedEntries);
@@ -143,6 +197,15 @@ export default function App() {
         if (storedWorkLogs) {
           const parsed: unknown = JSON.parse(storedWorkLogs);
           if (Array.isArray(parsed)) setWorkLogs(parsed as WorkLog[]);
+        }
+        if (storedProfile) {
+          const parsed: unknown = JSON.parse(storedProfile);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const profile = parsed as Record<string, unknown>;
+            if (typeof profile.name === 'string') setProfileName(profile.name);
+            if (typeof profile.vehicle === 'string') setVehicle(profile.vehicle);
+            if (typeof profile.fuelType === 'string') setFuelType(profile.fuelType);
+          }
         }
       } catch {
         Alert.alert('Não foi possível carregar os dados', 'Tente fechar e abrir o aplicativo novamente.');
@@ -215,16 +278,37 @@ export default function App() {
     }
   };
 
+  const saveProfile = async () => {
+    const profile = {
+      name: profileName.trim(),
+      vehicle: vehicle.trim(),
+      fuelType,
+    };
+    try {
+      await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+      setProfileName(profile.name);
+      setVehicle(profile.vehicle);
+      Alert.alert('Perfil atualizado', 'Suas informações foram salvas neste aparelho.');
+    } catch {
+      Alert.alert('Não foi possível salvar', 'Tente novamente.');
+    }
+  };
+
   const saveWorkLog = async () => {
-    const parsedHours = Number(workHoursInput.replace(',', '.'));
-    const parsedKilometers = Number(kilometersInput.replace(',', '.'));
+    const existingIndex = workLogs.findIndex((log) => new Date(log.date).toDateString() === todayKey);
+    const currentLog = existingIndex >= 0 ? workLogs[existingIndex] : undefined;
+    const parsedHours = workHoursInput.trim()
+      ? Number(workHoursInput.replace(',', '.'))
+      : currentLog?.hours ?? 0;
+    const parsedKilometers = kilometersInput.trim()
+      ? Number(kilometersInput.replace(',', '.'))
+      : currentLog?.kilometers ?? 0;
     if (!Number.isFinite(parsedHours) || parsedHours < 0 ||
       !Number.isFinite(parsedKilometers) || parsedKilometers < 0 ||
       (parsedHours === 0 && parsedKilometers === 0)) {
       Alert.alert('Dados inválidos', 'Informe horas ou quilômetros maiores que zero.');
       return;
     }
-    const existingIndex = workLogs.findIndex((log) => new Date(log.date).toDateString() === todayKey);
     const updatedLog: WorkLog = {
       id: existingIndex >= 0 ? workLogs[existingIndex].id : `${Date.now()}`,
       date: new Date().toISOString(),
@@ -363,6 +447,31 @@ export default function App() {
   });
   const sumEntries = (list: Entry[], type: EntryType) =>
     list.filter((entry) => entry.type === type).reduce((sum, entry) => sum + entry.amount, 0);
+  const lastSevenDays: ChartPoint[] = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(now);
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - 6 + index);
+    const dayEntries = entries.filter((entry) => new Date(entry.createdAt).toDateString() === date.toDateString());
+    return {
+      label: date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''),
+      income: sumEntries(dayEntries, 'income'),
+      expenses: sumEntries(dayEntries, 'expense'),
+    };
+  });
+  const monthPeriods = Array.from({ length: Math.ceil(now.getDate() / 7) }, (_, index) => {
+    const firstDay = index * 7 + 1;
+    const periodEntries = monthEntries.filter((entry) => {
+      const day = new Date(entry.createdAt).getDate();
+      return day >= firstDay && day < firstDay + 7;
+    });
+    return {
+      label: `S${index + 1}`,
+      income: sumEntries(periodEntries, 'income'),
+      expenses: sumEntries(periodEntries, 'expense'),
+    };
+  });
+  const firstName = profileName.trim().split(/\s+/)[0];
+  const greeting = now.getHours() < 12 ? 'Bom dia' : now.getHours() < 18 ? 'Boa tarde' : 'Boa noite';
 
   const renderEntry = ({ item }: { item: Entry }) => (
     <Pressable style={styles.entryRow} onLongPress={() => deleteEntry(item)}>
@@ -381,6 +490,18 @@ export default function App() {
 
   const renderHome = () => (
     <>
+      <View style={styles.welcomeRow}>
+        <View style={styles.welcomeIcon}>
+          <Icon name="account-outline" size={20} color={YELLOW} />
+        </View>
+        <View style={styles.welcomeText}>
+          <Text style={styles.welcomeGreeting}>{greeting},</Text>
+          <Text style={styles.welcomeName} numberOfLines={1}>{firstName || 'motorista'}</Text>
+          <Text style={styles.welcomeVehicle} numberOfLines={1}>
+            {[vehicle.trim(), fuelType].filter(Boolean).join(' · ') || 'Seu dia na estrada, sob controle'}
+          </Text>
+        </View>
+      </View>
       <View style={styles.heroCard}>
         <View pointerEvents="none" style={styles.heroGlow} />
         <View pointerEvents="none" style={styles.heroRing} />
@@ -485,6 +606,42 @@ export default function App() {
         <View style={styles.summaryDivider} />
         <View><Text style={styles.summaryLabel}>Despesas hoje</Text><Text style={[styles.summaryAmount, styles.expenseText]}>{currency(totals.expenses)}</Text></View>
       </View>
+      <View style={styles.journeyCard}>
+        <View style={styles.journeyHeading}>
+          <View style={styles.goalIcon}><Icon name="steering" size={18} color={YELLOW} /></View>
+          <View style={styles.journeyTitleGroup}>
+            <Text style={styles.settingsTitle}>Jornada de hoje</Text>
+            <Text style={styles.settingsDescription}>{hoursToday.toLocaleString('pt-BR')} h · {kilometersToday.toLocaleString('pt-BR')} km registrados</Text>
+          </View>
+        </View>
+        <View style={styles.workInputGrid}>
+          <View style={styles.workInputWrap}>
+            <Text style={styles.inputLabel}>HORAS</Text>
+            <TextInput
+              style={styles.workInput}
+              value={workHoursInput}
+              onChangeText={setWorkHoursInput}
+              keyboardType="decimal-pad"
+              placeholder={hoursToday ? String(hoursToday) : 'Ex.: 8'}
+              placeholderTextColor="#676963"
+            />
+          </View>
+          <View style={styles.workInputWrap}>
+            <Text style={styles.inputLabel}>QUILÔMETROS</Text>
+            <TextInput
+              style={styles.workInput}
+              value={kilometersInput}
+              onChangeText={setKilometersInput}
+              keyboardType="decimal-pad"
+              placeholder={kilometersToday ? String(kilometersToday) : 'Ex.: 120'}
+              placeholderTextColor="#676963"
+            />
+          </View>
+        </View>
+        <Pressable style={styles.saveGoalButton} onPress={() => void saveWorkLog()}>
+          <Text style={styles.saveGoalText}>Salvar jornada</Text>
+        </Pressable>
+      </View>
       {todayEntries.length ? (
         <View style={styles.listCard}>
           {todayEntries.map((entry) => <View key={entry.id}>{renderEntry({ item: entry })}</View>)}
@@ -516,20 +673,23 @@ export default function App() {
         <Text style={styles.pageTitle}>Relatórios</Text>
         <Text style={styles.pageDescription}>Uma visão clara de como seu trabalho está rendendo.</Text>
       </View>
-      <SectionTitle title="Esta semana" />
+      <SectionTitle title="Movimentação · últimos 7 dias" />
+      <ActivityChart data={lastSevenDays} />
       <View style={styles.reportCard}>
         <Text style={styles.reportMainLabel}>Lucro líquido</Text>
         <Text style={styles.reportMainValue}>{currency(sumEntries(weekEntries, 'income') - sumEntries(weekEntries, 'expense'))}</Text>
         <View style={styles.reportLine}><Text style={styles.reportLabel}>Total recebido</Text><Text style={styles.reportValue}>{currency(sumEntries(weekEntries, 'income'))}</Text></View>
         <View style={styles.reportLine}><Text style={styles.reportLabel}>Total gasto</Text><Text style={styles.reportValue}>{currency(sumEntries(weekEntries, 'expense'))}</Text></View>
       </View>
-      <SectionTitle title="Este mês" />
+      <SectionTitle title="Visão mensal" />
       <View style={styles.reportCard}>
         <Text style={styles.reportMainLabel}>Lucro acumulado</Text>
         <Text style={styles.reportMainValue}>{currency(sumEntries(monthEntries, 'income') - sumEntries(monthEntries, 'expense'))}</Text>
         <View style={styles.reportLine}><Text style={styles.reportLabel}>Faturamento</Text><Text style={styles.reportValue}>{currency(sumEntries(monthEntries, 'income'))}</Text></View>
         <View style={styles.reportLine}><Text style={styles.reportLabel}>Despesas</Text><Text style={styles.reportValue}>{currency(sumEntries(monthEntries, 'expense'))}</Text></View>
       </View>
+      <Text style={styles.chartSectionCaption}>Ganhos e despesas por semana do mês</Text>
+      <ActivityChart data={monthPeriods} />
       <View style={styles.reportHint}>
         <Icon name="lightbulb-on-outline" size={18} color={YELLOW} />
         <Text style={styles.reportHintText}>Seus relatórios ficam mais completos conforme você registra seus dias.</Text>
@@ -542,7 +702,48 @@ export default function App() {
       <View style={styles.pageHeading}>
         <Text style={styles.pageEyebrow}>DO SEU JEITO</Text>
         <Text style={styles.pageTitle}>Ajustes</Text>
-        <Text style={styles.pageDescription}>Personalize suas metas e preferências.</Text>
+        <Text style={styles.pageDescription}>Seu perfil de motorista e preferências financeiras.</Text>
+      </View>
+      <View style={styles.settingsCard}>
+        <View style={styles.settingsHeading}>
+          <View style={styles.goalIcon}><Icon name="account-star-outline" size={18} color={YELLOW} /></View>
+          <View><Text style={styles.settingsTitle}>Perfil do motorista</Text><Text style={styles.settingsDescription}>Deixe o RENDIX com a sua cara</Text></View>
+        </View>
+        <Text style={styles.inputLabel}>SEU NOME</Text>
+        <TextInput
+          style={styles.profileInput}
+          value={profileName}
+          onChangeText={setProfileName}
+          placeholder="Como podemos te chamar?"
+          placeholderTextColor="#676963"
+          autoCapitalize="words"
+          returnKeyType="next"
+        />
+        <Text style={styles.inputLabel}>MARCA E MODELO DO CARRO</Text>
+        <TextInput
+          style={styles.profileInput}
+          value={vehicle}
+          onChangeText={setVehicle}
+          placeholder="Ex.: Chevrolet Onix"
+          placeholderTextColor="#676963"
+          autoCapitalize="words"
+          returnKeyType="done"
+        />
+        <Text style={styles.inputLabel}>COMBUSTÍVEL</Text>
+        <View style={styles.fuelOptions}>
+          {FUEL_TYPES.map((option) => (
+            <Pressable
+              key={option}
+              style={[styles.fuelOption, fuelType === option && styles.fuelOptionActive]}
+              onPress={() => setFuelType(option)}
+            >
+              <Text style={[styles.fuelOptionText, fuelType === option && styles.fuelOptionTextActive]}>{option}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Pressable style={styles.saveGoalButton} onPress={() => void saveProfile()}>
+          <Text style={styles.saveGoalText}>Salvar perfil</Text>
+        </Pressable>
       </View>
       <View style={styles.settingsCard}>
         <View style={styles.settingsHeading}>
@@ -567,39 +768,6 @@ export default function App() {
       </View>
       <View style={styles.settingsCard}>
         <View style={styles.settingsHeading}>
-          <View style={styles.goalIcon}><Icon name="steering" size={18} color={YELLOW} /></View>
-          <View><Text style={styles.settingsTitle}>Jornada de hoje</Text><Text style={styles.settingsDescription}>Horas trabalhadas e quilômetros percorridos</Text></View>
-        </View>
-        <View style={styles.workInputGrid}>
-          <View style={styles.workInputWrap}>
-            <Text style={styles.inputLabel}>HORAS</Text>
-            <TextInput
-              style={styles.workInput}
-              value={workHoursInput}
-              onChangeText={setWorkHoursInput}
-              keyboardType="decimal-pad"
-              placeholder={hoursToday ? String(hoursToday) : '0'}
-              placeholderTextColor="#676963"
-            />
-          </View>
-          <View style={styles.workInputWrap}>
-            <Text style={styles.inputLabel}>QUILÔMETROS</Text>
-            <TextInput
-              style={styles.workInput}
-              value={kilometersInput}
-              onChangeText={setKilometersInput}
-              keyboardType="decimal-pad"
-              placeholder={kilometersToday ? String(kilometersToday) : '0'}
-              placeholderTextColor="#676963"
-            />
-          </View>
-        </View>
-        <Pressable style={styles.saveGoalButton} onPress={() => void saveWorkLog()}>
-          <Text style={styles.saveGoalText}>Salvar jornada</Text>
-        </Pressable>
-      </View>
-      <View style={styles.settingsCard}>
-        <View style={styles.settingsHeading}>
           <View style={styles.goalIcon}><Icon name="export-variant" size={18} color={YELLOW} /></View>
           <View><Text style={styles.settingsTitle}>Exportar dados</Text><Text style={styles.settingsDescription}>PDF ou planilha compatível com Excel</Text></View>
         </View>
@@ -618,7 +786,7 @@ export default function App() {
         <Icon name="lock-outline" size={17} color="#92948E" />
         <Text style={styles.settingsFootnoteText}>O RENDIX não acessa suas contas bancárias ou de aplicativos. Seus dados financeiros permanecem no aparelho.</Text>
       </View>
-      <Text style={styles.versionText}>RENDIX · VERSÃO 1.1</Text>
+      <Text style={styles.versionText}>RENDIX · VERSÃO 1.2</Text>
     </>
   );
 
@@ -737,6 +905,12 @@ const styles = StyleSheet.create({
   brandName: { color: '#F6F6F1', fontSize: 16, fontWeight: '900', letterSpacing: 1.2 },
   profileButton: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#181916', borderWidth: 1, borderColor: '#272823' },
   content: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
+  welcomeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 17 },
+  welcomeIcon: { width: 42, height: 42, borderRadius: 15, backgroundColor: '#29271A', borderWidth: 1, borderColor: '#40391F', alignItems: 'center', justifyContent: 'center' },
+  welcomeText: { flex: 1 },
+  welcomeGreeting: { color: '#A5A79E', fontSize: 11, fontWeight: '600' },
+  welcomeName: { color: '#F6F6F1', fontSize: 19, fontWeight: '800', letterSpacing: -0.3, marginTop: 1, textTransform: 'capitalize' },
+  welcomeVehicle: { color: '#85877F', fontSize: 10, marginTop: 2 },
   heroCard: { backgroundColor: '#171813', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#3A3420', overflow: 'hidden', position: 'relative' },
   heroGlow: { position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(245,196,0,0.07)', top: -105, right: -72 },
   heroRing: { position: 'absolute', width: 150, height: 150, borderRadius: 75, borderWidth: 1, borderColor: 'rgba(245,196,0,0.12)', top: -72, right: -38 },
@@ -813,12 +987,30 @@ const styles = StyleSheet.create({
   summaryLabel: { color: '#8D8F87', fontSize: 10 },
   summaryAmount: { fontSize: 14, fontWeight: '700', marginTop: 6 },
   summaryDivider: { height: 31, width: 1, backgroundColor: '#30312B' },
+  journeyCard: { padding: 16, backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#35311F', marginBottom: 15 },
+  journeyHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 10 },
+  journeyTitleGroup: { flex: 1 },
   reportCard: { padding: 18, backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', marginBottom: 10 },
   reportMainLabel: { color: '#969890', fontSize: 11 },
   reportMainValue: { color: YELLOW, fontSize: 26, fontWeight: '800', marginTop: 7, marginBottom: 16 },
   reportLine: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, marginTop: 2, borderTopWidth: 1, borderTopColor: '#2B2C27' },
   reportLabel: { color: '#92948C', fontSize: 11 },
   reportValue: { color: '#E9E9E4', fontSize: 11, fontWeight: '700' },
+  chartSectionCaption: { color: '#85877F', fontSize: 10, marginTop: -4, marginBottom: 9 },
+  chartCard: { padding: 16, backgroundColor: '#151613', borderRadius: 19, borderWidth: 1, borderColor: '#2D2E28', marginBottom: 12 },
+  chartLegend: { flexDirection: 'row', alignItems: 'center', gap: 17 },
+  chartLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  chartLegendDot: { width: 7, height: 7, borderRadius: 4 },
+  incomeChartDot: { backgroundColor: '#8DD7A1' },
+  expenseChartDot: { backgroundColor: '#F08D83' },
+  chartLegendText: { color: '#A2A49C', fontSize: 9, fontWeight: '600' },
+  chartPlot: { height: 137, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'space-between', marginTop: 13 },
+  chartColumn: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 7 },
+  chartBars: { height: 111, width: '76%', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 3, borderBottomWidth: 1, borderBottomColor: '#33342D' },
+  chartBar: { flex: 1, minWidth: 3, borderTopLeftRadius: 5, borderTopRightRadius: 5 },
+  incomeChartBar: { backgroundColor: '#8DD7A1' },
+  expenseChartBar: { backgroundColor: '#F08D83' },
+  chartLabel: { color: '#8E9088', fontSize: 9, fontWeight: '600', textTransform: 'capitalize' },
   reportHint: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 15, backgroundColor: '#201F18', marginTop: 10 },
   reportHintText: { color: '#B3B4AC', fontSize: 11, lineHeight: 17, flex: 1 },
   settingsCard: { backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', padding: 17, marginBottom: 12 },
@@ -826,6 +1018,12 @@ const styles = StyleSheet.create({
   settingsTitle: { color: '#F0F0EB', fontSize: 13, fontWeight: '700' },
   settingsDescription: { color: '#898B83', fontSize: 10, marginTop: 4 },
   inputLabel: { color: '#969890', fontSize: 9, fontWeight: '800', letterSpacing: 1.1, marginTop: 15, marginBottom: 8 },
+  profileInput: { height: 49, borderRadius: 13, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#33342D', paddingHorizontal: 13, color: '#F5F5EF', fontSize: 13, fontWeight: '600' },
+  fuelOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  fuelOption: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 18, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#30312B' },
+  fuelOptionActive: { backgroundColor: '#302B16', borderColor: '#8A7110' },
+  fuelOptionText: { color: '#A3A49D', fontSize: 10, fontWeight: '600' },
+  fuelOptionTextActive: { color: YELLOW, fontWeight: '800' },
   moneyInputWrap: { height: 49, borderRadius: 13, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#33342D', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 },
   currencyPrefix: { color: YELLOW, fontSize: 14, fontWeight: '700', marginRight: 9 },
   moneyInput: { flex: 1, color: '#F5F5EF', fontSize: 15, fontWeight: '600' },

@@ -19,4 +19,4 @@ Use o Expo Go para testar durante o desenvolvimento ou `npx expo run:android` pa
 
 ## Escopo da primeira versão
 
-Inclui cadastro local de ganhos e despesas, resumo diário, cálculo do lucro líquido, meta diária editável, jornada diária com horas e quilômetros, resumos semanal/mensal e exportação compartilhável em PDF e CSV compatível com Excel.
+Inclui cadastro local de ganhos e despesas, resumo diário, cálculo do lucro líquido, meta diária editável, perfil personalizado do motorista e do veículo, jornada diária com horas e quilômetros, gráficos comparativos semanal/mensal e exportação compartilhável em PDF e CSV compatível com Excel. Os dados permanecem salvos localmente no aparelho.
