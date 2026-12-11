@@ -447,10 +447,9 @@ export default function App() {
   });
   const sumEntries = (list: Entry[], type: EntryType) =>
     list.filter((entry) => entry.type === type).reduce((sum, entry) => sum + entry.amount, 0);
-  const lastSevenDays: ChartPoint[] = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(now);
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - 6 + index);
+  const currentWeek: ChartPoint[] = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(date.getDate() + index);
     const dayEntries = entries.filter((entry) => new Date(entry.createdAt).toDateString() === date.toDateString());
     return {
       label: date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''),
@@ -673,8 +672,8 @@ export default function App() {
         <Text style={styles.pageTitle}>Relatórios</Text>
         <Text style={styles.pageDescription}>Uma visão clara de como seu trabalho está rendendo.</Text>
       </View>
-      <SectionTitle title="Movimentação · últimos 7 dias" />
-      <ActivityChart data={lastSevenDays} />
+      <SectionTitle title="Movimentação · esta semana" />
+      <ActivityChart data={currentWeek} />
       <View style={styles.reportCard}>
         <Text style={styles.reportMainLabel}>Lucro líquido</Text>
         <Text style={styles.reportMainValue}>{currency(sumEntries(weekEntries, 'income') - sumEntries(weekEntries, 'expense'))}</Text>
