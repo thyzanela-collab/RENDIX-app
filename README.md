@@ -1,2 +1,22 @@
-# RENDIX-app
-Aplicativo Android de controle financeiro para motoristas de aplicativo, desenvolvido com React Native e Expo.
+# RENDIX
+
+Aplicativo Android de controle financeiro para motoristas de aplicativo, desenvolvido com React Native e Expo. A interface usa tema escuro com detalhes amarelos; ganhos, despesas, meta diária e relatórios básicos ficam salvos localmente no aparelho.
+
+## Executar
+
+```sh
+cd mobile
+npm install
+npx expo start
+```
+
+Use o Expo Go para testar durante o desenvolvimento ou `npx expo run:android` para executar em um dispositivo/emulador Android.
+
+## Estrutura
+
+- `mobile/App.tsx`: painel, lançamentos, relatórios, ajustes e formulários.
+- `mobile/app.json`: identidade e configuração Expo.
+
+## Escopo da primeira versão
+
+Inclui cadastro local de ganhos e despesas, resumo diário, cálculo do lucro líquido, meta diária editável e resumos semanal/mensal. O controle de horas, quilometragem e exportação PDF/Excel ainda não está implementado.

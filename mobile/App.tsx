@@ -1,0 +1,649 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+type EntryType = 'income' | 'expense';
+type Tab = 'home' | 'entries' | 'reports' | 'settings';
+
+type Entry = {
+  id: string;
+  type: EntryType;
+  amount: number;
+  source: string;
+  note: string;
+  createdAt: string;
+};
+
+const ENTRIES_KEY = '@rendix/entries';
+const GOAL_KEY = '@rendix/daily-goal';
+const YELLOW = '#F5C400';
+const INCOME_SOURCES = ['Uber', '99', 'inDrive', 'Particular', 'Vai de Boa', 'Gorjetas'];
+const EXPENSE_SOURCES = ['Combustível', 'Alimentação', 'Pedágio', 'Estacionamento', 'Manutenção', 'Outros'];
+
+const currency = (amount: number) =>
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amount);
+
+const getWeekStart = (date: Date) => {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  return start;
+};
+
+function Icon({
+  name,
+  size = 20,
+  color = '#F4F4F1',
+}: {
+  name: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  size?: number;
+  color?: string;
+}) {
+  return <MaterialCommunityIcons name={name} size={size} color={color} />;
+}
+
+function StatCard({
+  label,
+  value,
+  icon,
+  accent = false,
+}: {
+  label: string;
+  value: string;
+  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  accent?: boolean;
+}) {
+  return (
+    <View style={styles.statCard}>
+      <View style={styles.statTop}>
+        <Text style={styles.statLabel}>{label}</Text>
+        <View style={[styles.statIcon, accent && styles.statIconAccent]}>
+          <Icon name={icon} size={17} color={accent ? '#101010' : '#A6A7A2'} />
+        </View>
+      </View>
+      <Text style={[styles.statValue, accent && styles.statValueAccent]}>{value}</Text>
+    </View>
+  );
+}
+
+function SectionTitle({ title, action }: { title: string; action?: () => void }) {
+  return (
+    <View style={styles.sectionTitleRow}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {action ? (
+        <Pressable onPress={action} hitSlop={8}>
+          <Text style={styles.textAction}>Ver todos</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export default function App() {
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [goal, setGoal] = useState(300);
+  const [ready, setReady] = useState(false);
+  const [tab, setTab] = useState<Tab>('home');
+  const [modalVisible, setModalVisible] = useState(false);
+  const [entryType, setEntryType] = useState<EntryType>('income');
+  const [amount, setAmount] = useState('');
+  const [source, setSource] = useState(INCOME_SOURCES[0]);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [goalInput, setGoalInput] = useState('300');
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [storedEntries, storedGoal] = await Promise.all([
+          AsyncStorage.getItem(ENTRIES_KEY),
+          AsyncStorage.getItem(GOAL_KEY),
+        ]);
+        if (storedEntries) {
+          const parsed: unknown = JSON.parse(storedEntries);
+          if (Array.isArray(parsed)) setEntries(parsed as Entry[]);
+        }
+        if (storedGoal) {
+          const parsedGoal = Number(storedGoal);
+          if (Number.isFinite(parsedGoal) && parsedGoal > 0) {
+            setGoal(parsedGoal);
+            setGoalInput(String(parsedGoal));
+          }
+        }
+      } catch {
+        Alert.alert('Não foi possível carregar os dados', 'Tente fechar e abrir o aplicativo novamente.');
+      } finally {
+        setReady(true);
+      }
+    };
+    void loadData();
+  }, []);
+
+  const now = new Date();
+  const todayKey = now.toDateString();
+  const todayEntries = entries.filter((entry) => new Date(entry.createdAt).toDateString() === todayKey);
+  const incomeToday = todayEntries.filter((entry) => entry.type === 'income').reduce((sum, entry) => sum + entry.amount, 0);
+  const expensesToday = todayEntries.filter((entry) => entry.type === 'expense').reduce((sum, entry) => sum + entry.amount, 0);
+  const totals = { income: incomeToday, expenses: expensesToday, profit: incomeToday - expensesToday };
+  const goalProgress = goal > 0 ? Math.min(totals.profit / goal, 1) : 0;
+  const remaining = Math.max(goal - totals.profit, 0);
+
+  const openEntryModal = (type: EntryType) => {
+    setEntryType(type);
+    setSource(type === 'income' ? INCOME_SOURCES[0] : EXPENSE_SOURCES[0]);
+    setAmount('');
+    setNote('');
+    setModalVisible(true);
+  };
+
+  const saveEntry = async () => {
+    const normalizedAmount = Number(amount.replace(',', '.'));
+    if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+      Alert.alert('Valor inválido', 'Informe um valor maior que zero.');
+      return;
+    }
+    const newEntry: Entry = {
+      id: `${Date.now()}`,
+      type: entryType,
+      amount: normalizedAmount,
+      source,
+      note: note.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [newEntry, ...entries];
+    setSaving(true);
+    try {
+      await AsyncStorage.setItem(ENTRIES_KEY, JSON.stringify(updated));
+      setEntries(updated);
+      setModalVisible(false);
+    } catch {
+      Alert.alert('Não foi possível salvar', 'Confira o espaço disponível no aparelho e tente novamente.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveGoal = async () => {
+    const parsedGoal = Number(goalInput.replace(',', '.'));
+    if (!Number.isFinite(parsedGoal) || parsedGoal <= 0) {
+      Alert.alert('Meta inválida', 'Informe uma meta maior que zero.');
+      return;
+    }
+    try {
+      await AsyncStorage.setItem(GOAL_KEY, String(parsedGoal));
+      setGoal(parsedGoal);
+      Alert.alert('Meta atualizada', 'Sua meta diária foi salva.');
+    } catch {
+      Alert.alert('Não foi possível salvar', 'Tente novamente.');
+    }
+  };
+
+  const deleteEntry = (entry: Entry) => {
+    Alert.alert('Excluir lançamento?', 'Esta ação não pode ser desfeita.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir',
+        style: 'destructive',
+        onPress: () => {
+          const updated = entries.filter((item) => item.id !== entry.id);
+          void AsyncStorage.setItem(ENTRIES_KEY, JSON.stringify(updated))
+            .then(() => setEntries(updated))
+            .catch(() => Alert.alert('Não foi possível excluir', 'Tente novamente.'));
+        },
+      },
+    ]);
+  };
+
+  const weekStart = getWeekStart(now);
+  const weekEntries = entries.filter((entry) => new Date(entry.createdAt) >= weekStart);
+  const monthEntries = entries.filter((entry) => {
+    const date = new Date(entry.createdAt);
+    return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+  });
+  const sumEntries = (list: Entry[], type: EntryType) =>
+    list.filter((entry) => entry.type === type).reduce((sum, entry) => sum + entry.amount, 0);
+
+  const renderEntry = ({ item }: { item: Entry }) => (
+    <Pressable style={styles.entryRow} onLongPress={() => deleteEntry(item)}>
+      <View style={[styles.entryGlyph, item.type === 'income' ? styles.incomeGlyph : styles.expenseGlyph]}>
+        <Icon name={item.type === 'income' ? 'arrow-bottom-left' : 'arrow-top-right'} size={18} color={item.type === 'income' ? '#86D9A0' : '#F18C83'} />
+      </View>
+      <View style={styles.entryDetails}>
+        <Text style={styles.entrySource}>{item.source}</Text>
+        <Text style={styles.entryMeta}>{item.note || new Date(item.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
+      </View>
+      <Text style={[styles.entryAmount, item.type === 'income' ? styles.incomeText : styles.expenseText]}>
+        {item.type === 'income' ? '+' : '−'} {currency(item.amount)}
+      </Text>
+    </Pressable>
+  );
+
+  const renderHome = () => (
+    <>
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <View>
+            <Text style={styles.eyebrow}>SEU RESUMO DE HOJE</Text>
+            <Text style={styles.heroDate}>{now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
+          </View>
+          <View style={styles.todayBadge}>
+            <View style={styles.liveDot} />
+            <Text style={styles.todayBadgeText}>HOJE</Text>
+          </View>
+        </View>
+        <Text style={styles.heroAmount}>{currency(totals.profit)}</Text>
+        <Text style={styles.heroCaption}>lucro líquido até agora</Text>
+        <View style={styles.heroDivider} />
+        <View style={styles.heroBreakdown}>
+          <View>
+            <Text style={styles.heroSmallLabel}>Ganhos</Text>
+            <Text style={styles.heroSmallValue}>{currency(totals.income)}</Text>
+          </View>
+          <View style={styles.breakdownSeparator} />
+          <View>
+            <Text style={styles.heroSmallLabel}>Despesas</Text>
+            <Text style={styles.heroSmallValue}>{currency(totals.expenses)}</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.statsGrid}>
+        <StatCard label="Horas trabalhadas" value="—" icon="clock-outline" />
+        <StatCard label="Quilômetros" value="—" icon="map-marker-distance" />
+      </View>
+
+      <View style={styles.goalCard}>
+        <View style={styles.goalHeader}>
+          <View style={styles.goalTitleGroup}>
+            <View style={styles.goalIcon}>
+              <Icon name="flag-variant-outline" size={18} color={YELLOW} />
+            </View>
+            <View>
+              <Text style={styles.goalTitle}>Meta diária</Text>
+              <Text style={styles.goalSubtitle}>{currency(goal)} de lucro líquido</Text>
+            </View>
+          </View>
+          <Text style={styles.goalPercent}>{Math.round(goalProgress * 100)}%</Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${goalProgress * 100}%` }]} />
+        </View>
+        <Text style={styles.goalFootnote}>
+          {remaining > 0 ? `Faltam ${currency(remaining)} para alcançar sua meta` : 'Meta alcançada. Mandou bem!'}
+        </Text>
+      </View>
+
+      <SectionTitle title="Ações rápidas" />
+      <View style={styles.quickActions}>
+        <Pressable style={styles.actionButton} onPress={() => openEntryModal('income')}>
+          <View style={styles.actionIconIncome}><Icon name="plus" color="#0D0E0C" size={20} /></View>
+          <Text style={styles.actionLabel}>Adicionar ganho</Text>
+        </Pressable>
+        <Pressable style={styles.actionButton} onPress={() => openEntryModal('expense')}>
+          <View style={styles.actionIconExpense}><Icon name="minus" color="#F1F1ED" size={20} /></View>
+          <Text style={styles.actionLabel}>Adicionar despesa</Text>
+        </Pressable>
+      </View>
+
+      <SectionTitle title="Movimentações recentes" action={() => setTab('entries')} />
+      {todayEntries.length ? (
+        <View style={styles.listCard}>
+          {todayEntries.slice(0, 4).map((entry) => <View key={entry.id}>{renderEntry({ item: entry })}</View>)}
+        </View>
+      ) : (
+        <View style={styles.emptyCard}>
+          <View style={styles.emptyIcon}><Icon name="receipt-text-outline" size={22} color={YELLOW} /></View>
+          <Text style={styles.emptyTitle}>Seu dia começa por aqui</Text>
+          <Text style={styles.emptyCopy}>Registre ganhos e despesas para acompanhar seu lucro real.</Text>
+        </View>
+      )}
+      <Text style={styles.privacyNote}><Icon name="shield-check-outline" size={14} color="#777A74" /> Seus dados ficam salvos neste aparelho</Text>
+    </>
+  );
+
+  const renderEntries = () => (
+    <>
+      <View style={styles.pageHeading}>
+        <Text style={styles.pageEyebrow}>SEU DIA A DIA</Text>
+        <Text style={styles.pageTitle}>Lançamentos</Text>
+        <Text style={styles.pageDescription}>Acompanhe seus ganhos e despesas em um só lugar.</Text>
+      </View>
+      <View style={styles.listSummary}>
+        <View><Text style={styles.summaryLabel}>Ganhos hoje</Text><Text style={[styles.summaryAmount, styles.incomeText]}>{currency(totals.income)}</Text></View>
+        <View style={styles.summaryDivider} />
+        <View><Text style={styles.summaryLabel}>Despesas hoje</Text><Text style={[styles.summaryAmount, styles.expenseText]}>{currency(totals.expenses)}</Text></View>
+      </View>
+      {todayEntries.length ? (
+        <View style={styles.listCard}>
+          {todayEntries.map((entry) => <View key={entry.id}>{renderEntry({ item: entry })}</View>)}
+        </View>
+      ) : (
+        <View style={styles.emptyCard}>
+          <View style={styles.emptyIcon}><Icon name="notebook-outline" size={22} color={YELLOW} /></View>
+          <Text style={styles.emptyTitle}>Nenhum lançamento ainda</Text>
+          <Text style={styles.emptyCopy}>Quando registrar uma movimentação, ela aparecerá aqui.</Text>
+        </View>
+      )}
+      <View style={styles.quickActions}>
+        <Pressable style={styles.actionButton} onPress={() => openEntryModal('income')}>
+          <View style={styles.actionIconIncome}><Icon name="plus" color="#0D0E0C" size={20} /></View>
+          <Text style={styles.actionLabel}>Adicionar ganho</Text>
+        </Pressable>
+        <Pressable style={styles.actionButton} onPress={() => openEntryModal('expense')}>
+          <View style={styles.actionIconExpense}><Icon name="minus" color="#F1F1ED" size={20} /></View>
+          <Text style={styles.actionLabel}>Adicionar despesa</Text>
+        </Pressable>
+      </View>
+    </>
+  );
+
+  const renderReports = () => (
+    <>
+      <View style={styles.pageHeading}>
+        <Text style={styles.pageEyebrow}>INTELIGÊNCIA FINANCEIRA</Text>
+        <Text style={styles.pageTitle}>Relatórios</Text>
+        <Text style={styles.pageDescription}>Uma visão clara de como seu trabalho está rendendo.</Text>
+      </View>
+      <SectionTitle title="Esta semana" />
+      <View style={styles.reportCard}>
+        <Text style={styles.reportMainLabel}>Lucro líquido</Text>
+        <Text style={styles.reportMainValue}>{currency(sumEntries(weekEntries, 'income') - sumEntries(weekEntries, 'expense'))}</Text>
+        <View style={styles.reportLine}><Text style={styles.reportLabel}>Total recebido</Text><Text style={styles.reportValue}>{currency(sumEntries(weekEntries, 'income'))}</Text></View>
+        <View style={styles.reportLine}><Text style={styles.reportLabel}>Total gasto</Text><Text style={styles.reportValue}>{currency(sumEntries(weekEntries, 'expense'))}</Text></View>
+      </View>
+      <SectionTitle title="Este mês" />
+      <View style={styles.reportCard}>
+        <Text style={styles.reportMainLabel}>Lucro acumulado</Text>
+        <Text style={styles.reportMainValue}>{currency(sumEntries(monthEntries, 'income') - sumEntries(monthEntries, 'expense'))}</Text>
+        <View style={styles.reportLine}><Text style={styles.reportLabel}>Faturamento</Text><Text style={styles.reportValue}>{currency(sumEntries(monthEntries, 'income'))}</Text></View>
+        <View style={styles.reportLine}><Text style={styles.reportLabel}>Despesas</Text><Text style={styles.reportValue}>{currency(sumEntries(monthEntries, 'expense'))}</Text></View>
+      </View>
+      <View style={styles.reportHint}>
+        <Icon name="lightbulb-on-outline" size={18} color={YELLOW} />
+        <Text style={styles.reportHintText}>Seus relatórios ficam mais completos conforme você registra seus dias.</Text>
+      </View>
+    </>
+  );
+
+  const renderSettings = () => (
+    <>
+      <View style={styles.pageHeading}>
+        <Text style={styles.pageEyebrow}>DO SEU JEITO</Text>
+        <Text style={styles.pageTitle}>Ajustes</Text>
+        <Text style={styles.pageDescription}>Personalize suas metas e preferências.</Text>
+      </View>
+      <View style={styles.settingsCard}>
+        <View style={styles.settingsHeading}>
+          <View style={styles.goalIcon}><Icon name="flag-variant-outline" size={18} color={YELLOW} /></View>
+          <View><Text style={styles.settingsTitle}>Meta diária</Text><Text style={styles.settingsDescription}>Defina seu objetivo de lucro líquido</Text></View>
+        </View>
+        <Text style={styles.inputLabel}>VALOR DA META</Text>
+        <View style={styles.moneyInputWrap}>
+          <Text style={styles.currencyPrefix}>R$</Text>
+          <TextInput
+            style={styles.moneyInput}
+            value={goalInput}
+            onChangeText={setGoalInput}
+            keyboardType="decimal-pad"
+            placeholder="300,00"
+            placeholderTextColor="#676963"
+          />
+        </View>
+        <Pressable style={styles.saveGoalButton} onPress={() => void saveGoal()}>
+          <Text style={styles.saveGoalText}>Salvar meta</Text>
+        </Pressable>
+      </View>
+      <View style={styles.settingsFootnote}>
+        <Icon name="lock-outline" size={17} color="#92948E" />
+        <Text style={styles.settingsFootnoteText}>O RENDIX não acessa suas contas bancárias ou de aplicativos. Seus dados financeiros permanecem no aparelho.</Text>
+      </View>
+      <Text style={styles.versionText}>RENDIX · VERSÃO 1.0</Text>
+    </>
+  );
+
+  const tabs: { id: Tab; label: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] }[] = [
+    { id: 'home', label: 'Início', icon: 'view-dashboard-outline' },
+    { id: 'entries', label: 'Registros', icon: 'format-list-bulleted' },
+    { id: 'reports', label: 'Relatórios', icon: 'chart-box-outline' },
+    { id: 'settings', label: 'Ajustes', icon: 'tune-variant' },
+  ];
+
+  if (!ready) {
+    return <View style={styles.loading}><StatusBar style="light" /><ActivityIndicator color={YELLOW} size="large" /></View>;
+  }
+
+  return (
+    <View style={styles.screen}>
+      <StatusBar style="light" />
+      <View style={styles.topBar}>
+        <View style={styles.brandLockup}>
+          <View style={styles.brandMark}><Icon name="steering" size={18} color="#10110E" /></View>
+          <Text style={styles.brandName}>RENDIX</Text>
+        </View>
+        <Pressable style={styles.profileButton} onPress={() => setTab('settings')}>
+          <Icon name="account-outline" size={20} color="#D8D9D3" />
+        </Pressable>
+      </View>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {tab === 'home' && renderHome()}
+        {tab === 'entries' && renderEntries()}
+        {tab === 'reports' && renderReports()}
+        {tab === 'settings' && renderSettings()}
+        <View style={{ height: 24 }} />
+      </ScrollView>
+      <View style={styles.bottomBar}>
+        {tabs.map((item) => {
+          const active = tab === item.id;
+          return (
+            <Pressable key={item.id} style={styles.tabButton} onPress={() => setTab(item.id)}>
+              <Icon name={item.icon} size={21} color={active ? YELLOW : '#777A74'} />
+              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <Pressable style={styles.modalDismissArea} onPress={() => setModalVisible(false)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalEyebrow}>NOVO REGISTRO</Text>
+                <Text style={styles.modalTitle}>{entryType === 'income' ? 'Adicionar ganho' : 'Adicionar despesa'}</Text>
+              </View>
+              <Pressable style={styles.closeButton} onPress={() => setModalVisible(false)}>
+                <Icon name="close" size={20} color="#C4C5BF" />
+              </Pressable>
+            </View>
+            <View style={styles.typeSwitch}>
+              <Pressable style={[styles.typeOption, entryType === 'income' && styles.typeOptionActiveIncome]} onPress={() => { setEntryType('income'); setSource(INCOME_SOURCES[0]); }}>
+                <Text style={[styles.typeOptionText, entryType === 'income' && styles.typeTextActiveIncome]}>Ganho</Text>
+              </Pressable>
+              <Pressable style={[styles.typeOption, entryType === 'expense' && styles.typeOptionActiveExpense]} onPress={() => { setEntryType('expense'); setSource(EXPENSE_SOURCES[0]); }}>
+                <Text style={[styles.typeOptionText, entryType === 'expense' && styles.typeTextActiveExpense]}>Despesa</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.inputLabel}>VALOR</Text>
+            <View style={styles.amountInputWrap}>
+              <Text style={styles.amountPrefix}>R$</Text>
+              <TextInput
+                style={styles.amountInput}
+                value={amount}
+                onChangeText={setAmount}
+                keyboardType="decimal-pad"
+                placeholder="0,00"
+                placeholderTextColor="#62645E"
+                autoFocus
+              />
+            </View>
+            <Text style={styles.inputLabel}>CATEGORIA</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sourceList}>
+              {(entryType === 'income' ? INCOME_SOURCES : EXPENSE_SOURCES).map((option) => (
+                <Pressable key={option} style={[styles.sourceChip, source === option && styles.sourceChipActive]} onPress={() => setSource(option)}>
+                  <Text style={[styles.sourceChipText, source === option && styles.sourceChipTextActive]}>{option}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Text style={styles.inputLabel}>OBSERVAÇÃO <Text style={styles.optionalLabel}>· OPCIONAL</Text></Text>
+            <TextInput
+              style={styles.noteInput}
+              value={note}
+              onChangeText={setNote}
+              placeholder="Ex.: abastecimento no posto"
+              placeholderTextColor="#62645E"
+              returnKeyType="done"
+            />
+            <Pressable style={[styles.submitButton, entryType === 'expense' && styles.submitButtonExpense, saving && styles.submitButtonDisabled]} onPress={() => void saveEntry()} disabled={saving}>
+              {saving ? <ActivityIndicator color="#10110E" /> : <Text style={styles.submitButtonText}>Salvar lançamento</Text>}
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#0A0B0A' },
+  loading: { flex: 1, backgroundColor: '#0A0B0A', alignItems: 'center', justifyContent: 'center' },
+  topBar: { height: 64, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#1C1D1A' },
+  brandLockup: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  brandMark: { width: 30, height: 30, borderRadius: 10, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center' },
+  brandName: { color: '#F6F6F1', fontSize: 16, fontWeight: '900', letterSpacing: 1.2 },
+  profileButton: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#181916', borderWidth: 1, borderColor: '#272823' },
+  content: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
+  heroCard: { backgroundColor: '#171815', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#2A2B25', overflow: 'hidden' },
+  heroTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  eyebrow: { color: '#A0A198', fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
+  heroDate: { color: '#70726B', fontSize: 12, marginTop: 6, textTransform: 'capitalize' },
+  todayBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#23241F', borderRadius: 20 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: YELLOW },
+  todayBadgeText: { color: '#D8D9D3', fontSize: 9, fontWeight: '800', letterSpacing: 1 },
+  heroAmount: { color: YELLOW, fontSize: 36, lineHeight: 44, fontWeight: '800', letterSpacing: -1.5, marginTop: 25 },
+  heroCaption: { color: '#999B94', fontSize: 13, marginTop: 2 },
+  heroDivider: { height: 1, backgroundColor: '#30312B', marginTop: 22, marginBottom: 17 },
+  heroBreakdown: { flexDirection: 'row', alignItems: 'center', gap: 28 },
+  heroSmallLabel: { color: '#81837C', fontSize: 11 },
+  heroSmallValue: { color: '#F2F2ED', fontSize: 15, fontWeight: '700', marginTop: 5 },
+  breakdownSeparator: { width: 1, height: 30, backgroundColor: '#32332D' },
+  statsGrid: { flexDirection: 'row', gap: 12, marginTop: 12 },
+  statCard: { flex: 1, padding: 15, minHeight: 94, borderRadius: 18, backgroundColor: '#151613', borderWidth: 1, borderColor: '#272823' },
+  statTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  statLabel: { color: '#92948C', fontSize: 11, fontWeight: '600', flexShrink: 1 },
+  statIcon: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#22231F', alignItems: 'center', justifyContent: 'center' },
+  statIconAccent: { backgroundColor: YELLOW },
+  statValue: { color: '#F3F3EF', fontSize: 20, fontWeight: '700', marginTop: 10 },
+  statValueAccent: { color: YELLOW },
+  goalCard: { backgroundColor: '#151613', borderRadius: 18, borderWidth: 1, borderColor: '#272823', padding: 16, marginTop: 12 },
+  goalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  goalTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  goalIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#29271A', alignItems: 'center', justifyContent: 'center' },
+  goalTitle: { color: '#F3F3EF', fontSize: 13, fontWeight: '700' },
+  goalSubtitle: { color: '#85877F', fontSize: 10, marginTop: 3 },
+  goalPercent: { color: YELLOW, fontSize: 16, fontWeight: '800' },
+  progressTrack: { height: 7, borderRadius: 4, backgroundColor: '#30312B', marginTop: 17, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: YELLOW, borderRadius: 4 },
+  goalFootnote: { color: '#898B83', fontSize: 10, marginTop: 10 },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 25, marginBottom: 12 },
+  sectionTitle: { color: '#F1F1ED', fontSize: 15, fontWeight: '700', letterSpacing: -0.2 },
+  textAction: { color: YELLOW, fontSize: 11, fontWeight: '700' },
+  quickActions: { flexDirection: 'row', gap: 11 },
+  actionButton: { flex: 1, minHeight: 55, borderRadius: 15, backgroundColor: '#171815', borderWidth: 1, borderColor: '#292A25', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 9 },
+  actionIconIncome: { width: 29, height: 29, borderRadius: 10, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center' },
+  actionIconExpense: { width: 29, height: 29, borderRadius: 10, backgroundColor: '#272823', alignItems: 'center', justifyContent: 'center' },
+  actionLabel: { color: '#E8E8E2', fontSize: 10, fontWeight: '700', flexShrink: 1 },
+  listCard: { backgroundColor: '#151613', borderRadius: 18, borderWidth: 1, borderColor: '#272823', paddingHorizontal: 13 },
+  entryRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#282923' },
+  entryGlyph: { width: 36, height: 36, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  incomeGlyph: { backgroundColor: '#1C2A20' },
+  expenseGlyph: { backgroundColor: '#2B201E' },
+  entryDetails: { flex: 1, marginLeft: 11 },
+  entrySource: { color: '#ECECE7', fontSize: 12, fontWeight: '700' },
+  entryMeta: { color: '#777971', fontSize: 10, marginTop: 4 },
+  entryAmount: { fontSize: 12, fontWeight: '700' },
+  incomeText: { color: '#8DD7A1' },
+  expenseText: { color: '#F08D83' },
+  emptyCard: { alignItems: 'center', padding: 22, borderRadius: 18, backgroundColor: '#151613', borderWidth: 1, borderColor: '#272823' },
+  emptyIcon: { width: 42, height: 42, borderRadius: 15, backgroundColor: '#29271A', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  emptyTitle: { color: '#EDEDE8', fontSize: 13, fontWeight: '700' },
+  emptyCopy: { color: '#8B8D85', fontSize: 11, textAlign: 'center', lineHeight: 17, marginTop: 6, maxWidth: 260 },
+  privacyNote: { color: '#777971', fontSize: 10, textAlign: 'center', marginTop: 19, marginBottom: 5 },
+  bottomBar: { height: 70, backgroundColor: '#10110F', borderTopWidth: 1, borderTopColor: '#252621', flexDirection: 'row', justifyContent: 'space-around', paddingTop: 9, paddingBottom: Platform.OS === 'ios' ? 16 : 8 },
+  tabButton: { alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 63 },
+  tabLabel: { color: '#777A74', fontSize: 9, fontWeight: '600' },
+  tabLabelActive: { color: YELLOW },
+  pageHeading: { marginBottom: 21, paddingTop: 7 },
+  pageEyebrow: { color: YELLOW, fontSize: 9, fontWeight: '800', letterSpacing: 1.6 },
+  pageTitle: { color: '#F4F4EF', fontSize: 29, fontWeight: '800', letterSpacing: -0.7, marginTop: 7 },
+  pageDescription: { color: '#8E9088', fontSize: 12, lineHeight: 18, marginTop: 6 },
+  listSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingVertical: 18, borderRadius: 18, backgroundColor: '#171815', borderWidth: 1, borderColor: '#292A25', marginBottom: 16 },
+  summaryLabel: { color: '#8D8F87', fontSize: 10 },
+  summaryAmount: { fontSize: 14, fontWeight: '700', marginTop: 6 },
+  summaryDivider: { height: 31, width: 1, backgroundColor: '#30312B' },
+  reportCard: { padding: 18, backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', marginBottom: 10 },
+  reportMainLabel: { color: '#969890', fontSize: 11 },
+  reportMainValue: { color: YELLOW, fontSize: 26, fontWeight: '800', marginTop: 7, marginBottom: 16 },
+  reportLine: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, marginTop: 2, borderTopWidth: 1, borderTopColor: '#2B2C27' },
+  reportLabel: { color: '#92948C', fontSize: 11 },
+  reportValue: { color: '#E9E9E4', fontSize: 11, fontWeight: '700' },
+  reportHint: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 15, backgroundColor: '#201F18', marginTop: 10 },
+  reportHintText: { color: '#B3B4AC', fontSize: 11, lineHeight: 17, flex: 1 },
+  settingsCard: { backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', padding: 17 },
+  settingsHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 22 },
+  settingsTitle: { color: '#F0F0EB', fontSize: 13, fontWeight: '700' },
+  settingsDescription: { color: '#898B83', fontSize: 10, marginTop: 4 },
+  inputLabel: { color: '#969890', fontSize: 9, fontWeight: '800', letterSpacing: 1.1, marginTop: 15, marginBottom: 8 },
+  moneyInputWrap: { height: 49, borderRadius: 13, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#33342D', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 },
+  currencyPrefix: { color: YELLOW, fontSize: 14, fontWeight: '700', marginRight: 9 },
+  moneyInput: { flex: 1, color: '#F5F5EF', fontSize: 15, fontWeight: '600' },
+  saveGoalButton: { height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: YELLOW, marginTop: 13 },
+  saveGoalText: { color: '#11120F', fontSize: 12, fontWeight: '800' },
+  settingsFootnote: { flexDirection: 'row', gap: 9, padding: 14, backgroundColor: '#151613', borderRadius: 15, marginTop: 14 },
+  settingsFootnoteText: { color: '#92948C', fontSize: 10, lineHeight: 16, flex: 1 },
+  versionText: { color: '#666861', textAlign: 'center', fontSize: 9, letterSpacing: 1.2, marginTop: 28 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.68)', justifyContent: 'flex-end' },
+  modalDismissArea: { flex: 1 },
+  modalSheet: { backgroundColor: '#171815', borderTopLeftRadius: 27, borderTopRightRadius: 27, paddingHorizontal: 21, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 34 : 24, borderWidth: 1, borderColor: '#32332D' },
+  modalHandle: { width: 38, height: 4, borderRadius: 2, backgroundColor: '#4A4B44', alignSelf: 'center', marginBottom: 19 },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 17 },
+  modalEyebrow: { color: YELLOW, fontSize: 9, fontWeight: '800', letterSpacing: 1.5 },
+  modalTitle: { color: '#F4F4EF', fontSize: 21, fontWeight: '800', marginTop: 5 },
+  closeButton: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#272823', alignItems: 'center', justifyContent: 'center' },
+  typeSwitch: { flexDirection: 'row', backgroundColor: '#10110F', borderRadius: 13, padding: 4, marginBottom: 4 },
+  typeOption: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 36, borderRadius: 10 },
+  typeOptionActiveIncome: { backgroundColor: '#293124' },
+  typeOptionActiveExpense: { backgroundColor: '#302321' },
+  typeOptionText: { color: '#898B83', fontSize: 11, fontWeight: '700' },
+  typeTextActiveIncome: { color: '#91D7A2' },
+  typeTextActiveExpense: { color: '#F18C83' },
+  amountInputWrap: { height: 57, flexDirection: 'row', alignItems: 'center', backgroundColor: '#10110F', borderRadius: 14, borderWidth: 1, borderColor: '#34352E', paddingHorizontal: 14 },
+  amountPrefix: { color: YELLOW, fontSize: 15, fontWeight: '800', marginRight: 10 },
+  amountInput: { flex: 1, color: '#F4F4EF', fontSize: 22, fontWeight: '700' },
+  sourceList: { gap: 8, paddingRight: 4 },
+  sourceChip: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#30312B' },
+  sourceChipActive: { backgroundColor: '#302B16', borderColor: '#8A7110' },
+  sourceChipText: { color: '#A3A49D', fontSize: 10, fontWeight: '600' },
+  sourceChipTextActive: { color: YELLOW },
+  optionalLabel: { color: '#686A63', fontWeight: '500' },
+  noteInput: { height: 46, borderRadius: 13, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#30312B', paddingHorizontal: 13, color: '#F2F2ED', fontSize: 12 },
+  submitButton: { height: 50, borderRadius: 14, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center', marginTop: 20 },
+  submitButtonExpense: { backgroundColor: '#F2F2ED' },
+  submitButtonDisabled: { opacity: 0.7 },
+  submitButtonText: { color: '#11120F', fontSize: 12, fontWeight: '800' },
+});
