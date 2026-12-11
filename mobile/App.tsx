@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,6 +18,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 
 type EntryType = 'income' | 'expense';
@@ -178,6 +180,8 @@ function ActivityChart({ data }: { data: ChartPoint[] }) {
 }
 
 export default function App() {
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [workLogs, setWorkLogs] = useState<WorkLog[]>([]);
   const [profileName, setProfileName] = useState('');
@@ -196,6 +200,16 @@ export default function App() {
   const [workHoursInput, setWorkHoursInput] = useState('');
   const [kilometersInput, setKilometersInput] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [screenTransition] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    screenTransition.setValue(0);
+    Animated.timing(screenTransition, {
+      toValue: 1,
+      duration: 260,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [screenTransition, tab]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -524,95 +538,100 @@ export default function App() {
           </Text>
         </View>
       </View>
-      <View style={styles.heroCard}>
-        <View pointerEvents="none" style={styles.heroGlow} />
-        <View pointerEvents="none" style={styles.heroRing} />
-        <View style={styles.heroTopRow}>
-          <View>
-            <Text style={styles.eyebrow}>SEU DESEMPENHO</Text>
-            <Text style={styles.heroDate}>{now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
+      <View style={[styles.dashboardColumns, isTablet && styles.dashboardColumnsTablet]}>
+        <View style={styles.dashboardPrimary}>
+          <View style={styles.heroCard}>
+            <View pointerEvents="none" style={styles.heroGlow} />
+            <View pointerEvents="none" style={styles.heroRing} />
+            <View style={styles.heroTopRow}>
+              <View>
+                <Text style={styles.eyebrow}>SEU DESEMPENHO</Text>
+                <Text style={styles.heroDate}>{now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
+              </View>
+              <View style={styles.todayBadge}>
+                <View style={styles.liveDot} />
+                <Text style={styles.todayBadgeText}>HOJE</Text>
+              </View>
+            </View>
+            <Text style={styles.heroAmount}>{currency(totals.profit)}</Text>
+            <Text style={styles.heroCaption}>lucro líquido de hoje</Text>
+            <View style={styles.heroDivider} />
+            <View style={styles.heroBreakdown}>
+              <View style={styles.breakdownItem}>
+                <View style={[styles.breakdownIcon, styles.incomeBreakdownIcon]}>
+                  <Icon name="arrow-bottom-left" size={15} color="#86D9A0" />
+                </View>
+                <View>
+                  <Text style={styles.heroSmallLabel}>Ganhos</Text>
+                  <Text style={styles.heroSmallValue}>{currency(totals.income)}</Text>
+                </View>
+              </View>
+              <View style={styles.breakdownItem}>
+                <View style={[styles.breakdownIcon, styles.expenseBreakdownIcon]}>
+                  <Icon name="arrow-top-right" size={15} color="#F18C83" />
+                </View>
+                <View>
+                  <Text style={styles.heroSmallLabel}>Despesas</Text>
+                  <Text style={styles.heroSmallValue}>{currency(totals.expenses)}</Text>
+                </View>
+              </View>
+            </View>
           </View>
-          <View style={styles.todayBadge}>
-            <View style={styles.liveDot} />
-            <Text style={styles.todayBadgeText}>HOJE</Text>
+          <View style={styles.statsGrid}>
+            <StatCard label="Horas trabalhadas" value={`${hoursToday.toLocaleString('pt-BR')} h`} icon="clock-outline" />
+            <StatCard label="Quilômetros" value={`${kilometersToday.toLocaleString('pt-BR')} km`} icon="map-marker-distance" />
+          </View>
+
+          <View style={styles.goalCard}>
+            <View style={styles.goalHeader}>
+              <View style={styles.goalTitleGroup}>
+                <View style={styles.goalIcon}>
+                  <Icon name="flag-variant-outline" size={18} color={YELLOW} />
+                </View>
+                <View>
+                  <Text style={styles.goalTitle}>Meta diária</Text>
+                  <Text style={styles.goalSubtitle}>{currency(goal)} de lucro líquido</Text>
+                </View>
+              </View>
+              <Text style={styles.goalPercent}>{Math.round(goalProgress * 100)}%</Text>
+            </View>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${goalProgress * 100}%` }]} />
+            </View>
+            <Text style={styles.goalFootnote}>
+              {remaining > 0 ? `Faltam ${currency(remaining)} para alcançar sua meta` : 'Meta alcançada. Mandou bem!'}
+            </Text>
           </View>
         </View>
-        <Text style={styles.heroAmount}>{currency(totals.profit)}</Text>
-        <Text style={styles.heroCaption}>lucro líquido de hoje</Text>
-        <View style={styles.heroDivider} />
-        <View style={styles.heroBreakdown}>
-          <View style={styles.breakdownItem}>
-            <View style={[styles.breakdownIcon, styles.incomeBreakdownIcon]}>
-              <Icon name="arrow-bottom-left" size={15} color="#86D9A0" />
-            </View>
-            <View>
-              <Text style={styles.heroSmallLabel}>Ganhos</Text>
-              <Text style={styles.heroSmallValue}>{currency(totals.income)}</Text>
-            </View>
+
+        <View style={styles.dashboardSecondary}>
+          <SectionTitle title="Ações rápidas" />
+          <View style={[styles.quickActions, isTablet && styles.quickActionsTablet]}>
+            <Pressable style={styles.actionButton} onPress={() => openEntryModal('income')}>
+              <View style={styles.actionIconIncome}><Icon name="plus" color="#0D0E0C" size={20} /></View>
+              <View><Text style={styles.actionLabel}>Adicionar ganho</Text><Text style={styles.actionHint}>Nova entrada</Text></View>
+            </Pressable>
+            <Pressable style={styles.actionButton} onPress={() => openEntryModal('expense')}>
+              <View style={styles.actionIconExpense}><Icon name="minus" color="#F1F1ED" size={20} /></View>
+              <View><Text style={styles.actionLabel}>Adicionar despesa</Text><Text style={styles.actionHint}>Novo gasto</Text></View>
+            </Pressable>
           </View>
-          <View style={styles.breakdownItem}>
-            <View style={[styles.breakdownIcon, styles.expenseBreakdownIcon]}>
-              <Icon name="arrow-top-right" size={15} color="#F18C83" />
+
+          <SectionTitle title="Movimentações recentes" action={() => setTab('entries')} />
+          {todayEntries.length ? (
+            <View style={styles.listCard}>
+              {todayEntries.slice(0, 4).map((entry) => <View key={entry.id}>{renderEntry({ item: entry })}</View>)}
             </View>
-            <View>
-              <Text style={styles.heroSmallLabel}>Despesas</Text>
-              <Text style={styles.heroSmallValue}>{currency(totals.expenses)}</Text>
+          ) : (
+            <View style={styles.emptyCard}>
+              <View style={styles.emptyIcon}><Icon name="receipt-text-outline" size={22} color={YELLOW} /></View>
+              <Text style={styles.emptyTitle}>Seu dia começa por aqui</Text>
+              <Text style={styles.emptyCopy}>Registre ganhos e despesas para acompanhar seu lucro real.</Text>
             </View>
-          </View>
+          )}
+          <Text style={styles.privacyNote}><Icon name="shield-check-outline" size={14} color="#777A74" /> Seus dados ficam salvos neste aparelho</Text>
         </View>
       </View>
-
-      <View style={styles.statsGrid}>
-        <StatCard label="Horas trabalhadas" value={`${hoursToday.toLocaleString('pt-BR')} h`} icon="clock-outline" />
-        <StatCard label="Quilômetros" value={`${kilometersToday.toLocaleString('pt-BR')} km`} icon="map-marker-distance" />
-      </View>
-
-      <View style={styles.goalCard}>
-        <View style={styles.goalHeader}>
-          <View style={styles.goalTitleGroup}>
-            <View style={styles.goalIcon}>
-              <Icon name="flag-variant-outline" size={18} color={YELLOW} />
-            </View>
-            <View>
-              <Text style={styles.goalTitle}>Meta diária</Text>
-              <Text style={styles.goalSubtitle}>{currency(goal)} de lucro líquido</Text>
-            </View>
-          </View>
-          <Text style={styles.goalPercent}>{Math.round(goalProgress * 100)}%</Text>
-        </View>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${goalProgress * 100}%` }]} />
-        </View>
-        <Text style={styles.goalFootnote}>
-          {remaining > 0 ? `Faltam ${currency(remaining)} para alcançar sua meta` : 'Meta alcançada. Mandou bem!'}
-        </Text>
-      </View>
-
-      <SectionTitle title="Ações rápidas" />
-      <View style={styles.quickActions}>
-        <Pressable style={styles.actionButton} onPress={() => openEntryModal('income')}>
-          <View style={styles.actionIconIncome}><Icon name="plus" color="#0D0E0C" size={20} /></View>
-          <View><Text style={styles.actionLabel}>Adicionar ganho</Text><Text style={styles.actionHint}>Nova entrada</Text></View>
-        </Pressable>
-        <Pressable style={styles.actionButton} onPress={() => openEntryModal('expense')}>
-          <View style={styles.actionIconExpense}><Icon name="minus" color="#F1F1ED" size={20} /></View>
-          <View><Text style={styles.actionLabel}>Adicionar despesa</Text><Text style={styles.actionHint}>Novo gasto</Text></View>
-        </Pressable>
-      </View>
-
-      <SectionTitle title="Movimentações recentes" action={() => setTab('entries')} />
-      {todayEntries.length ? (
-        <View style={styles.listCard}>
-          {todayEntries.slice(0, 4).map((entry) => <View key={entry.id}>{renderEntry({ item: entry })}</View>)}
-        </View>
-      ) : (
-        <View style={styles.emptyCard}>
-          <View style={styles.emptyIcon}><Icon name="receipt-text-outline" size={22} color={YELLOW} /></View>
-          <Text style={styles.emptyTitle}>Seu dia começa por aqui</Text>
-          <Text style={styles.emptyCopy}>Registre ganhos e despesas para acompanhar seu lucro real.</Text>
-        </View>
-      )}
-      <Text style={styles.privacyNote}><Icon name="shield-check-outline" size={14} color="#777A74" /> Seus dados ficam salvos neste aparelho</Text>
     </>
   );
 
@@ -724,7 +743,7 @@ export default function App() {
       <View style={styles.pageHeading}>
         <Text style={styles.pageEyebrow}>DO SEU JEITO</Text>
         <Text style={styles.pageTitle}>Ajustes</Text>
-        <Text style={styles.pageDescription}>Seu perfil de motorista e preferências financeiras.</Text>
+        <Text style={styles.pageDescription}>Seu perfil de motorista e controle financeiro.</Text>
       </View>
       <View style={styles.settingsCard}>
         <View style={styles.settingsHeading}>
@@ -808,7 +827,7 @@ export default function App() {
         <Icon name="lock-outline" size={17} color="#92948E" />
         <Text style={styles.settingsFootnoteText}>O RENDIX não acessa suas contas bancárias ou de aplicativos. Seus dados financeiros permanecem no aparelho.</Text>
       </View>
-      <Text style={styles.versionText}>RENDIX · VERSÃO 1.2</Text>
+      <Text style={styles.versionText}>RENDIX · VERSÃO 1.3</Text>
     </>
   );
 
@@ -835,25 +854,37 @@ export default function App() {
           <Icon name="account-outline" size={20} color="#D8D9D3" />
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {tab === 'home' && renderHome()}
-        {tab === 'entries' && renderEntries()}
-        {tab === 'reports' && renderReports()}
-        {tab === 'settings' && renderSettings()}
-        <View style={{ height: 24 }} />
+      <ScrollView contentContainerStyle={[styles.content, isTablet && styles.contentTablet]} showsVerticalScrollIndicator={false}>
+        <Animated.View
+          style={[
+            styles.screenTransition,
+            {
+              opacity: screenTransition,
+              transform: [{ translateY: screenTransition.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
+            },
+          ]}
+        >
+          {tab === 'home' && renderHome()}
+          {tab === 'entries' && renderEntries()}
+          {tab === 'reports' && renderReports()}
+          {tab === 'settings' && renderSettings()}
+          <View style={{ height: 24 }} />
+        </Animated.View>
       </ScrollView>
       <View style={styles.bottomBar}>
-        {tabs.map((item) => {
-          const active = tab === item.id;
-          return (
-            <Pressable key={item.id} style={styles.tabButton} onPress={() => setTab(item.id)}>
-              <View style={[styles.tabIconWrap, active && styles.tabIconWrapActive]}>
-                <Icon name={item.icon} size={20} color={active ? YELLOW : '#777A74'} />
-              </View>
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{item.label}</Text>
-            </Pressable>
-          );
-        })}
+        <View style={[styles.bottomBarContent, isTablet && styles.bottomBarContentTablet]}>
+          {tabs.map((item) => {
+            const active = tab === item.id;
+            return (
+              <Pressable key={item.id} style={styles.tabButton} onPress={() => setTab(item.id)}>
+                <View style={[styles.tabIconWrap, active && styles.tabIconWrapActive]}>
+                  <Icon name={item.icon} size={20} color={active ? YELLOW : '#777A74'} />
+                </View>
+                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{item.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
@@ -921,21 +952,27 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#0A0B0A' },
   loading: { flex: 1, backgroundColor: '#0A0B0A', alignItems: 'center', justifyContent: 'center' },
-  topBar: { height: 64, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#1C1D1A' },
+  topBar: { height: 68, paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#24251F', backgroundColor: '#0D0E0C' },
   brandLockup: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  brandMark: { width: 30, height: 30, borderRadius: 10, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center' },
-  brandName: { color: '#F6F6F1', fontSize: 16, fontWeight: '900', letterSpacing: 1.2 },
+  brandMark: { width: 32, height: 32, borderRadius: 11, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center', shadowColor: YELLOW, shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
+  brandName: { color: '#F6F6F1', fontSize: 16, fontWeight: '900', letterSpacing: 1.5 },
   profileButton: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#181916', borderWidth: 1, borderColor: '#272823' },
-  content: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
+  content: { width: '100%', paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
+  contentTablet: { maxWidth: 1240, alignSelf: 'center', paddingHorizontal: 32, paddingTop: 30, paddingBottom: 20 },
+  screenTransition: { width: '100%' },
+  dashboardColumns: { gap: 0 },
+  dashboardColumnsTablet: { flexDirection: 'row', alignItems: 'flex-start', gap: 22 },
+  dashboardPrimary: { flex: 1.2, minWidth: 0 },
+  dashboardSecondary: { flex: 0.9, minWidth: 0 },
   welcomeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 17 },
   welcomeIcon: { width: 42, height: 42, borderRadius: 15, backgroundColor: '#29271A', borderWidth: 1, borderColor: '#40391F', alignItems: 'center', justifyContent: 'center' },
   welcomeText: { flex: 1 },
   welcomeGreeting: { color: '#A5A79E', fontSize: 11, fontWeight: '600' },
   welcomeName: { color: '#F6F6F1', fontSize: 19, fontWeight: '800', letterSpacing: -0.3, marginTop: 1, textTransform: 'capitalize' },
   welcomeVehicle: { color: '#85877F', fontSize: 10, marginTop: 2 },
-  heroCard: { backgroundColor: '#171813', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#3A3420', overflow: 'hidden', position: 'relative' },
-  heroGlow: { position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(245,196,0,0.07)', top: -105, right: -72 },
-  heroRing: { position: 'absolute', width: 150, height: 150, borderRadius: 75, borderWidth: 1, borderColor: 'rgba(245,196,0,0.12)', top: -72, right: -38 },
+  heroCard: { backgroundColor: '#171813', borderRadius: 26, padding: 23, borderWidth: 1, borderColor: '#51451E', overflow: 'hidden', position: 'relative', shadowColor: '#000000', shadowOpacity: 0.32, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 7 },
+  heroGlow: { position: 'absolute', width: 250, height: 250, borderRadius: 125, backgroundColor: 'rgba(245,196,0,0.08)', top: -118, right: -76 },
+  heroRing: { position: 'absolute', width: 174, height: 174, borderRadius: 87, borderWidth: 1, borderColor: 'rgba(245,196,0,0.16)', top: -83, right: -39 },
   heroTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   eyebrow: { color: '#A0A198', fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
   heroDate: { color: '#70726B', fontSize: 12, marginTop: 6, textTransform: 'capitalize' },
@@ -952,15 +989,15 @@ const styles = StyleSheet.create({
   expenseBreakdownIcon: { backgroundColor: '#2B201E' },
   heroSmallLabel: { color: '#93958D', fontSize: 10 },
   heroSmallValue: { color: '#F2F2ED', fontSize: 13, fontWeight: '700', marginTop: 4 },
-  statsGrid: { flexDirection: 'row', gap: 12, marginTop: 12 },
-  statCard: { flex: 1, padding: 15, minHeight: 94, borderRadius: 18, backgroundColor: '#171815', borderWidth: 1, borderColor: '#2D2E28' },
+  statsGrid: { flexDirection: 'row', gap: 12, marginTop: 13 },
+  statCard: { flex: 1, padding: 16, minHeight: 98, borderRadius: 19, backgroundColor: '#171815', borderWidth: 1, borderColor: '#34352D', shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   statTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   statLabel: { color: '#92948C', fontSize: 11, fontWeight: '600', flexShrink: 1 },
   statIcon: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#22231F', alignItems: 'center', justifyContent: 'center' },
   statIconAccent: { backgroundColor: YELLOW },
   statValue: { color: '#F3F3EF', fontSize: 20, fontWeight: '700', marginTop: 10 },
   statValueAccent: { color: YELLOW },
-  goalCard: { backgroundColor: '#171815', borderRadius: 18, borderWidth: 1, borderColor: '#3A3420', padding: 16, marginTop: 12 },
+  goalCard: { backgroundColor: '#171815', borderRadius: 20, borderWidth: 1, borderColor: '#49401F', padding: 18, marginTop: 13, shadowColor: '#000000', shadowOpacity: 0.2, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
   goalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   goalTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goalIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#29271A', alignItems: 'center', justifyContent: 'center' },
@@ -974,6 +1011,7 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#F4F4EF', fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
   textAction: { color: YELLOW, fontSize: 11, fontWeight: '700' },
   quickActions: { flexDirection: 'row', gap: 11 },
+  quickActionsTablet: { flexDirection: 'column' },
   actionButton: { flex: 1, minHeight: 62, borderRadius: 17, backgroundColor: '#171815', borderWidth: 1, borderColor: '#30312B', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 9 },
   actionIconIncome: { width: 29, height: 29, borderRadius: 10, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center' },
   actionIconExpense: { width: 29, height: 29, borderRadius: 10, backgroundColor: '#272823', alignItems: 'center', justifyContent: 'center' },
@@ -995,7 +1033,9 @@ const styles = StyleSheet.create({
   emptyTitle: { color: '#EDEDE8', fontSize: 13, fontWeight: '700' },
   emptyCopy: { color: '#8B8D85', fontSize: 11, textAlign: 'center', lineHeight: 17, marginTop: 6, maxWidth: 260 },
   privacyNote: { color: '#777971', fontSize: 10, textAlign: 'center', marginTop: 19, marginBottom: 5 },
-  bottomBar: { height: 76, backgroundColor: '#10110F', borderTopWidth: 1, borderTopColor: '#252621', flexDirection: 'row', justifyContent: 'space-around', paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 16 : 8 },
+  bottomBar: { minHeight: 78, backgroundColor: '#10110F', borderTopWidth: 1, borderTopColor: '#2A2B25', alignItems: 'center', paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 16 : 8 },
+  bottomBarContent: { width: '100%', flexDirection: 'row', justifyContent: 'space-around' },
+  bottomBarContentTablet: { maxWidth: 840 },
   tabButton: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 72 },
   tabIconWrap: { width: 52, height: 34, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   tabIconWrapActive: { backgroundColor: '#29271A' },
@@ -1005,21 +1045,21 @@ const styles = StyleSheet.create({
   pageEyebrow: { color: YELLOW, fontSize: 9, fontWeight: '800', letterSpacing: 1.6 },
   pageTitle: { color: '#F4F4EF', fontSize: 29, fontWeight: '800', letterSpacing: -0.7, marginTop: 7 },
   pageDescription: { color: '#8E9088', fontSize: 12, lineHeight: 18, marginTop: 6 },
-  listSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingVertical: 18, borderRadius: 18, backgroundColor: '#171815', borderWidth: 1, borderColor: '#292A25', marginBottom: 16 },
+  listSummary: { width: '100%', maxWidth: 900, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingVertical: 18, borderRadius: 18, backgroundColor: '#171815', borderWidth: 1, borderColor: '#34352D', marginBottom: 16 },
   summaryLabel: { color: '#8D8F87', fontSize: 10 },
   summaryAmount: { fontSize: 14, fontWeight: '700', marginTop: 6 },
   summaryDivider: { height: 31, width: 1, backgroundColor: '#30312B' },
   journeyCard: { padding: 16, backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#35311F', marginBottom: 15 },
   journeyHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 10 },
   journeyTitleGroup: { flex: 1 },
-  reportCard: { padding: 18, backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', marginBottom: 10 },
+  reportCard: { width: '100%', maxWidth: 1000, alignSelf: 'center', padding: 20, backgroundColor: '#171815', borderRadius: 21, borderWidth: 1, borderColor: '#34352D', marginBottom: 12, shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   reportMainLabel: { color: '#969890', fontSize: 11 },
   reportMainValue: { color: YELLOW, fontSize: 26, fontWeight: '800', marginTop: 7, marginBottom: 16 },
   reportLine: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, marginTop: 2, borderTopWidth: 1, borderTopColor: '#2B2C27' },
   reportLabel: { color: '#92948C', fontSize: 11 },
   reportValue: { color: '#E9E9E4', fontSize: 11, fontWeight: '700' },
   chartSectionCaption: { color: '#85877F', fontSize: 10, marginTop: -4, marginBottom: 9 },
-  chartCard: { padding: 16, backgroundColor: '#151613', borderRadius: 19, borderWidth: 1, borderColor: '#2D2E28', marginBottom: 12 },
+  chartCard: { width: '100%', maxWidth: 1000, alignSelf: 'center', padding: 18, backgroundColor: '#151613', borderRadius: 21, borderWidth: 1, borderColor: '#34352D', marginBottom: 13, shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   chartLegend: { flexDirection: 'row', alignItems: 'center', gap: 17 },
   chartLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   chartLegendDot: { width: 7, height: 7, borderRadius: 4 },
@@ -1043,7 +1083,7 @@ const styles = StyleSheet.create({
   chartLabelSelected: { color: YELLOW, fontWeight: '800' },
   reportHint: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 15, backgroundColor: '#201F18', marginTop: 10 },
   reportHintText: { color: '#B3B4AC', fontSize: 11, lineHeight: 17, flex: 1 },
-  settingsCard: { backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', padding: 17, marginBottom: 12 },
+  settingsCard: { width: '100%', maxWidth: 820, alignSelf: 'center', backgroundColor: '#171815', borderRadius: 21, borderWidth: 1, borderColor: '#34352D', padding: 19, marginBottom: 14, shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   settingsHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 22 },
   settingsTitle: { color: '#F0F0EB', fontSize: 13, fontWeight: '700' },
   settingsDescription: { color: '#898B83', fontSize: 10, marginTop: 4 },
