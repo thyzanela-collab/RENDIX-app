@@ -19,4 +19,4 @@ Use o Expo Go para testar durante o desenvolvimento ou `npx expo run:android` pa
 
 ## Escopo da primeira versão
 
-Inclui cadastro local de ganhos e despesas, resumo diário, cálculo do lucro líquido, meta diária editável e resumos semanal/mensal. O controle de horas, quilometragem e exportação PDF/Excel ainda não está implementado.
+Inclui cadastro local de ganhos e despesas, resumo diário, cálculo do lucro líquido, meta diária editável, jornada diária com horas e quilômetros, resumos semanal/mensal e exportação compartilhável em PDF e CSV compatível com Excel.

@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system/legacy';
+import { printToFileAsync } from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
@@ -28,8 +31,16 @@ type Entry = {
   createdAt: string;
 };
 
+type WorkLog = {
+  id: string;
+  date: string;
+  hours: number;
+  kilometers: number;
+};
+
 const ENTRIES_KEY = '@rendix/entries';
 const GOAL_KEY = '@rendix/daily-goal';
+const WORK_LOGS_KEY = '@rendix/work-logs';
 const YELLOW = '#F5C400';
 const INCOME_SOURCES = ['Uber', '99', 'inDrive', 'Particular', 'Vai de Boa', 'Gorjetas'];
 const EXPENSE_SOURCES = ['Combustível', 'Alimentação', 'Pedágio', 'Estacionamento', 'Manutenção', 'Outros'];
@@ -95,6 +106,7 @@ function SectionTitle({ title, action }: { title: string; action?: () => void })
 
 export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [workLogs, setWorkLogs] = useState<WorkLog[]>([]);
   const [goal, setGoal] = useState(300);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
@@ -105,13 +117,17 @@ export default function App() {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [goalInput, setGoalInput] = useState('300');
+  const [workHoursInput, setWorkHoursInput] = useState('');
+  const [kilometersInput, setKilometersInput] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [storedEntries, storedGoal] = await Promise.all([
+        const [storedEntries, storedGoal, storedWorkLogs] = await Promise.all([
           AsyncStorage.getItem(ENTRIES_KEY),
           AsyncStorage.getItem(GOAL_KEY),
+          AsyncStorage.getItem(WORK_LOGS_KEY),
         ]);
         if (storedEntries) {
           const parsed: unknown = JSON.parse(storedEntries);
@@ -123,6 +139,10 @@ export default function App() {
             setGoal(parsedGoal);
             setGoalInput(String(parsedGoal));
           }
+        }
+        if (storedWorkLogs) {
+          const parsed: unknown = JSON.parse(storedWorkLogs);
+          if (Array.isArray(parsed)) setWorkLogs(parsed as WorkLog[]);
         }
       } catch {
         Alert.alert('Não foi possível carregar os dados', 'Tente fechar e abrir o aplicativo novamente.');
@@ -139,6 +159,9 @@ export default function App() {
   const incomeToday = todayEntries.filter((entry) => entry.type === 'income').reduce((sum, entry) => sum + entry.amount, 0);
   const expensesToday = todayEntries.filter((entry) => entry.type === 'expense').reduce((sum, entry) => sum + entry.amount, 0);
   const totals = { income: incomeToday, expenses: expensesToday, profit: incomeToday - expensesToday };
+  const todayWorkLogs = workLogs.filter((log) => new Date(log.date).toDateString() === todayKey);
+  const hoursToday = todayWorkLogs.reduce((sum, log) => sum + log.hours, 0);
+  const kilometersToday = todayWorkLogs.reduce((sum, log) => sum + log.kilometers, 0);
   const goalProgress = goal > 0 ? Math.min(totals.profit / goal, 1) : 0;
   const remaining = Math.max(goal - totals.profit, 0);
 
@@ -189,6 +212,130 @@ export default function App() {
       Alert.alert('Meta atualizada', 'Sua meta diária foi salva.');
     } catch {
       Alert.alert('Não foi possível salvar', 'Tente novamente.');
+    }
+  };
+
+  const saveWorkLog = async () => {
+    const parsedHours = Number(workHoursInput.replace(',', '.'));
+    const parsedKilometers = Number(kilometersInput.replace(',', '.'));
+    if (!Number.isFinite(parsedHours) || parsedHours < 0 ||
+      !Number.isFinite(parsedKilometers) || parsedKilometers < 0 ||
+      (parsedHours === 0 && parsedKilometers === 0)) {
+      Alert.alert('Dados inválidos', 'Informe horas ou quilômetros maiores que zero.');
+      return;
+    }
+    const existingIndex = workLogs.findIndex((log) => new Date(log.date).toDateString() === todayKey);
+    const updatedLog: WorkLog = {
+      id: existingIndex >= 0 ? workLogs[existingIndex].id : `${Date.now()}`,
+      date: new Date().toISOString(),
+      hours: parsedHours,
+      kilometers: parsedKilometers,
+    };
+    const updated = existingIndex >= 0
+      ? workLogs.map((log, index) => index === existingIndex ? updatedLog : log)
+      : [updatedLog, ...workLogs];
+    try {
+      await AsyncStorage.setItem(WORK_LOGS_KEY, JSON.stringify(updated));
+      setWorkLogs(updated);
+      setWorkHoursInput('');
+      setKilometersInput('');
+      Alert.alert('Jornada atualizada', 'Horas e quilômetros foram salvos.');
+    } catch {
+      Alert.alert('Não foi possível salvar', 'Tente novamente.');
+    }
+  };
+
+  const escapeCsv = (value: string | number) =>
+    `"${String(value).replace(/"/g, '""')}"`;
+
+  const exportExcel = async () => {
+    if (!FileSystem.documentDirectory) {
+      Alert.alert('Exportação indisponível', 'O armazenamento local não está disponível neste aparelho.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const rows = [
+        ['Data', 'Tipo', 'Categoria', 'Valor', 'Observação', 'Horas', 'Quilômetros'],
+        ...entries.map((entry) => [
+          new Date(entry.createdAt).toLocaleDateString('pt-BR'),
+          entry.type === 'income' ? 'Ganho' : 'Despesa',
+          entry.source,
+          entry.amount.toFixed(2).replace('.', ','),
+          entry.note,
+          '',
+          '',
+        ]),
+        ...workLogs.map((log) => [
+          new Date(log.date).toLocaleDateString('pt-BR'),
+          'Jornada',
+          'Trabalho',
+          '',
+          '',
+          log.hours.toFixed(2).replace('.', ','),
+          log.kilometers.toFixed(2).replace('.', ','),
+        ]),
+      ];
+      const csv = '\uFEFF' + rows.map((row) => row.map(escapeCsv).join(';')).join('\r\n');
+      const fileUri = `${FileSystem.documentDirectory}rendix-lancamentos.csv`;
+      await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: 'text/csv',
+          dialogTitle: 'Exportar Excel',
+          UTI: 'public.comma-separated-values-text',
+        });
+      } else {
+        Alert.alert('Compartilhamento indisponível', 'Não foi possível abrir o menu de compartilhamento.');
+      }
+    } catch {
+      Alert.alert('Não foi possível exportar', 'Tente novamente.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportPdf = async () => {
+    setExporting(true);
+    try {
+      const weekIncome = sumEntries(weekEntries, 'income');
+      const weekExpenses = sumEntries(weekEntries, 'expense');
+      const monthIncome = sumEntries(monthEntries, 'income');
+      const monthExpenses = sumEntries(monthEntries, 'expense');
+      const html = `
+        <html><head><meta charset="utf-8"><style>
+          body { font-family: Arial, sans-serif; padding: 24px; color: #181818; }
+          h1 { color: #b18a00; } .card { border: 1px solid #ddd; border-radius: 12px; padding: 16px; margin: 12px 0; }
+          table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+          th, td { border-bottom: 1px solid #ddd; padding: 8px; text-align: left; font-size: 12px; }
+          .right { text-align: right; } .muted { color: #666; }
+        </style></head><body>
+          <h1>RENDIX — Relatório financeiro</h1>
+          <p class="muted">Gerado em ${now.toLocaleString('pt-BR')}</p>
+          <div class="card"><h2>Hoje</h2>
+            <p>Ganhos: ${currency(totals.income)}</p><p>Despesas: ${currency(totals.expenses)}</p>
+            <p><strong>Lucro líquido: ${currency(totals.profit)}</strong></p>
+            <p>Horas: ${hoursToday.toLocaleString('pt-BR')} h | Quilômetros: ${kilometersToday.toLocaleString('pt-BR')} km</p>
+          </div>
+          <div class="card"><h2>Esta semana</h2><p>Faturamento: ${currency(weekIncome)}</p><p>Despesas: ${currency(weekExpenses)}</p><p><strong>Lucro: ${currency(weekIncome - weekExpenses)}</strong></p></div>
+          <div class="card"><h2>Este mês</h2><p>Faturamento: ${currency(monthIncome)}</p><p>Despesas: ${currency(monthExpenses)}</p><p><strong>Lucro: ${currency(monthIncome - monthExpenses)}</strong></p></div>
+          <h2>Jornadas</h2><table><thead><tr><th>Data</th><th class="right">Horas</th><th class="right">Quilômetros</th></tr></thead><tbody>
+          ${workLogs.map((log) => `<tr><td>${new Date(log.date).toLocaleDateString('pt-BR')}</td><td class="right">${log.hours.toLocaleString('pt-BR')} h</td><td class="right">${log.kilometers.toLocaleString('pt-BR')} km</td></tr>`).join('')}
+          </tbody></table>
+          <h2>Lançamentos</h2><table><thead><tr><th>Data</th><th>Tipo</th><th>Categoria</th><th class="right">Valor</th></tr></thead><tbody>
+          ${entries.map((entry) => `<tr><td>${new Date(entry.createdAt).toLocaleDateString('pt-BR')}</td><td>${entry.type === 'income' ? 'Ganho' : 'Despesa'}</td><td>${entry.source}</td><td class="right">${currency(entry.amount)}</td></tr>`).join('')}
+          </tbody></table>
+        </body></html>`;
+      const file = await printToFileAsync({ html });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'Exportar relatório PDF', UTI: 'com.adobe.pdf' });
+      } else {
+        Alert.alert('PDF gerado', `Arquivo criado em: ${file.uri}`);
+      }
+    } catch {
+      Alert.alert('Não foi possível gerar o PDF', 'Tente novamente.');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -262,8 +409,8 @@ export default function App() {
       </View>
 
       <View style={styles.statsGrid}>
-        <StatCard label="Horas trabalhadas" value="—" icon="clock-outline" />
-        <StatCard label="Quilômetros" value="—" icon="map-marker-distance" />
+        <StatCard label="Horas trabalhadas" value={`${hoursToday.toLocaleString('pt-BR')} h`} icon="clock-outline" />
+        <StatCard label="Quilômetros" value={`${kilometersToday.toLocaleString('pt-BR')} km`} icon="map-marker-distance" />
       </View>
 
       <View style={styles.goalCard}>
@@ -407,11 +554,60 @@ export default function App() {
           <Text style={styles.saveGoalText}>Salvar meta</Text>
         </Pressable>
       </View>
+      <View style={styles.settingsCard}>
+        <View style={styles.settingsHeading}>
+          <View style={styles.goalIcon}><Icon name="steering" size={18} color={YELLOW} /></View>
+          <View><Text style={styles.settingsTitle}>Jornada de hoje</Text><Text style={styles.settingsDescription}>Horas trabalhadas e quilômetros percorridos</Text></View>
+        </View>
+        <View style={styles.workInputGrid}>
+          <View style={styles.workInputWrap}>
+            <Text style={styles.inputLabel}>HORAS</Text>
+            <TextInput
+              style={styles.workInput}
+              value={workHoursInput}
+              onChangeText={setWorkHoursInput}
+              keyboardType="decimal-pad"
+              placeholder={hoursToday ? String(hoursToday) : '0'}
+              placeholderTextColor="#676963"
+            />
+          </View>
+          <View style={styles.workInputWrap}>
+            <Text style={styles.inputLabel}>QUILÔMETROS</Text>
+            <TextInput
+              style={styles.workInput}
+              value={kilometersInput}
+              onChangeText={setKilometersInput}
+              keyboardType="decimal-pad"
+              placeholder={kilometersToday ? String(kilometersToday) : '0'}
+              placeholderTextColor="#676963"
+            />
+          </View>
+        </View>
+        <Pressable style={styles.saveGoalButton} onPress={() => void saveWorkLog()}>
+          <Text style={styles.saveGoalText}>Salvar jornada</Text>
+        </Pressable>
+      </View>
+      <View style={styles.settingsCard}>
+        <View style={styles.settingsHeading}>
+          <View style={styles.goalIcon}><Icon name="export-variant" size={18} color={YELLOW} /></View>
+          <View><Text style={styles.settingsTitle}>Exportar dados</Text><Text style={styles.settingsDescription}>PDF ou planilha compatível com Excel</Text></View>
+        </View>
+        <View style={styles.exportGrid}>
+          <Pressable style={styles.exportButton} onPress={() => void exportPdf()} disabled={exporting}>
+            <Icon name="file-pdf-box" size={21} color="#F2F2ED" />
+            <Text style={styles.exportButtonText}>{exporting ? 'Gerando...' : 'Exportar PDF'}</Text>
+          </Pressable>
+          <Pressable style={styles.exportButton} onPress={() => void exportExcel()} disabled={exporting}>
+            <Icon name="file-excel-box" size={21} color="#F2F2ED" />
+            <Text style={styles.exportButtonText}>{exporting ? 'Gerando...' : 'Exportar Excel'}</Text>
+          </Pressable>
+        </View>
+      </View>
       <View style={styles.settingsFootnote}>
         <Icon name="lock-outline" size={17} color="#92948E" />
         <Text style={styles.settingsFootnoteText}>O RENDIX não acessa suas contas bancárias ou de aplicativos. Seus dados financeiros permanecem no aparelho.</Text>
       </View>
-      <Text style={styles.versionText}>RENDIX · VERSÃO 1.0</Text>
+      <Text style={styles.versionText}>RENDIX · VERSÃO 1.1</Text>
     </>
   );
 
@@ -604,7 +800,7 @@ const styles = StyleSheet.create({
   reportValue: { color: '#E9E9E4', fontSize: 11, fontWeight: '700' },
   reportHint: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 15, backgroundColor: '#201F18', marginTop: 10 },
   reportHintText: { color: '#B3B4AC', fontSize: 11, lineHeight: 17, flex: 1 },
-  settingsCard: { backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', padding: 17 },
+  settingsCard: { backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', padding: 17, marginBottom: 12 },
   settingsHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 22 },
   settingsTitle: { color: '#F0F0EB', fontSize: 13, fontWeight: '700' },
   settingsDescription: { color: '#898B83', fontSize: 10, marginTop: 4 },
@@ -614,6 +810,12 @@ const styles = StyleSheet.create({
   moneyInput: { flex: 1, color: '#F5F5EF', fontSize: 15, fontWeight: '600' },
   saveGoalButton: { height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: YELLOW, marginTop: 13 },
   saveGoalText: { color: '#11120F', fontSize: 12, fontWeight: '800' },
+  workInputGrid: { flexDirection: 'row', gap: 10 },
+  workInputWrap: { flex: 1 },
+  workInput: { height: 49, borderRadius: 13, backgroundColor: '#10110F', borderWidth: 1, borderColor: '#33342D', paddingHorizontal: 13, color: '#F5F5EF', fontSize: 15, fontWeight: '600' },
+  exportGrid: { flexDirection: 'row', gap: 10 },
+  exportButton: { flex: 1, height: 48, borderRadius: 13, backgroundColor: '#282923', borderWidth: 1, borderColor: '#3A3B34', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  exportButtonText: { color: '#F2F2ED', fontSize: 10, fontWeight: '700' },
   settingsFootnote: { flexDirection: 'row', gap: 9, padding: 14, backgroundColor: '#151613', borderRadius: 15, marginTop: 14 },
   settingsFootnoteText: { color: '#92948C', fontSize: 10, lineHeight: 16, flex: 1 },
   versionText: { color: '#666861', textAlign: 'center', fontSize: 9, letterSpacing: 1.2, marginTop: 28 },
