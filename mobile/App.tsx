@@ -382,9 +382,11 @@ export default function App() {
   const renderHome = () => (
     <>
       <View style={styles.heroCard}>
+        <View pointerEvents="none" style={styles.heroGlow} />
+        <View pointerEvents="none" style={styles.heroRing} />
         <View style={styles.heroTopRow}>
           <View>
-            <Text style={styles.eyebrow}>SEU RESUMO DE HOJE</Text>
+            <Text style={styles.eyebrow}>SEU DESEMPENHO</Text>
             <Text style={styles.heroDate}>{now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
           </View>
           <View style={styles.todayBadge}>
@@ -393,17 +395,26 @@ export default function App() {
           </View>
         </View>
         <Text style={styles.heroAmount}>{currency(totals.profit)}</Text>
-        <Text style={styles.heroCaption}>lucro líquido até agora</Text>
+        <Text style={styles.heroCaption}>lucro líquido de hoje</Text>
         <View style={styles.heroDivider} />
         <View style={styles.heroBreakdown}>
-          <View>
-            <Text style={styles.heroSmallLabel}>Ganhos</Text>
-            <Text style={styles.heroSmallValue}>{currency(totals.income)}</Text>
+          <View style={styles.breakdownItem}>
+            <View style={[styles.breakdownIcon, styles.incomeBreakdownIcon]}>
+              <Icon name="arrow-bottom-left" size={15} color="#86D9A0" />
+            </View>
+            <View>
+              <Text style={styles.heroSmallLabel}>Ganhos</Text>
+              <Text style={styles.heroSmallValue}>{currency(totals.income)}</Text>
+            </View>
           </View>
-          <View style={styles.breakdownSeparator} />
-          <View>
-            <Text style={styles.heroSmallLabel}>Despesas</Text>
-            <Text style={styles.heroSmallValue}>{currency(totals.expenses)}</Text>
+          <View style={styles.breakdownItem}>
+            <View style={[styles.breakdownIcon, styles.expenseBreakdownIcon]}>
+              <Icon name="arrow-top-right" size={15} color="#F18C83" />
+            </View>
+            <View>
+              <Text style={styles.heroSmallLabel}>Despesas</Text>
+              <Text style={styles.heroSmallValue}>{currency(totals.expenses)}</Text>
+            </View>
           </View>
         </View>
       </View>
@@ -438,11 +449,11 @@ export default function App() {
       <View style={styles.quickActions}>
         <Pressable style={styles.actionButton} onPress={() => openEntryModal('income')}>
           <View style={styles.actionIconIncome}><Icon name="plus" color="#0D0E0C" size={20} /></View>
-          <Text style={styles.actionLabel}>Adicionar ganho</Text>
+          <View><Text style={styles.actionLabel}>Adicionar ganho</Text><Text style={styles.actionHint}>Nova entrada</Text></View>
         </Pressable>
         <Pressable style={styles.actionButton} onPress={() => openEntryModal('expense')}>
           <View style={styles.actionIconExpense}><Icon name="minus" color="#F1F1ED" size={20} /></View>
-          <Text style={styles.actionLabel}>Adicionar despesa</Text>
+          <View><Text style={styles.actionLabel}>Adicionar despesa</Text><Text style={styles.actionHint}>Novo gasto</Text></View>
         </Pressable>
       </View>
 
@@ -612,7 +623,7 @@ export default function App() {
   );
 
   const tabs: { id: Tab; label: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] }[] = [
-    { id: 'home', label: 'Início', icon: 'view-dashboard-outline' },
+    { id: 'home', label: 'Home', icon: 'view-dashboard-outline' },
     { id: 'entries', label: 'Registros', icon: 'format-list-bulleted' },
     { id: 'reports', label: 'Relatórios', icon: 'chart-box-outline' },
     { id: 'settings', label: 'Ajustes', icon: 'tune-variant' },
@@ -646,7 +657,9 @@ export default function App() {
           const active = tab === item.id;
           return (
             <Pressable key={item.id} style={styles.tabButton} onPress={() => setTab(item.id)}>
-              <Icon name={item.icon} size={21} color={active ? YELLOW : '#777A74'} />
+              <View style={[styles.tabIconWrap, active && styles.tabIconWrapActive]}>
+                <Icon name={item.icon} size={20} color={active ? YELLOW : '#777A74'} />
+              </View>
               <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{item.label}</Text>
             </Pressable>
           );
@@ -724,46 +737,52 @@ const styles = StyleSheet.create({
   brandName: { color: '#F6F6F1', fontSize: 16, fontWeight: '900', letterSpacing: 1.2 },
   profileButton: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#181916', borderWidth: 1, borderColor: '#272823' },
   content: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
-  heroCard: { backgroundColor: '#171815', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#2A2B25', overflow: 'hidden' },
+  heroCard: { backgroundColor: '#171813', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#3A3420', overflow: 'hidden', position: 'relative' },
+  heroGlow: { position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(245,196,0,0.07)', top: -105, right: -72 },
+  heroRing: { position: 'absolute', width: 150, height: 150, borderRadius: 75, borderWidth: 1, borderColor: 'rgba(245,196,0,0.12)', top: -72, right: -38 },
   heroTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   eyebrow: { color: '#A0A198', fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
   heroDate: { color: '#70726B', fontSize: 12, marginTop: 6, textTransform: 'capitalize' },
   todayBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#23241F', borderRadius: 20 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: YELLOW },
   todayBadgeText: { color: '#D8D9D3', fontSize: 9, fontWeight: '800', letterSpacing: 1 },
-  heroAmount: { color: YELLOW, fontSize: 36, lineHeight: 44, fontWeight: '800', letterSpacing: -1.5, marginTop: 25 },
-  heroCaption: { color: '#999B94', fontSize: 13, marginTop: 2 },
-  heroDivider: { height: 1, backgroundColor: '#30312B', marginTop: 22, marginBottom: 17 },
-  heroBreakdown: { flexDirection: 'row', alignItems: 'center', gap: 28 },
-  heroSmallLabel: { color: '#81837C', fontSize: 11 },
-  heroSmallValue: { color: '#F2F2ED', fontSize: 15, fontWeight: '700', marginTop: 5 },
-  breakdownSeparator: { width: 1, height: 30, backgroundColor: '#32332D' },
+  heroAmount: { color: '#FFD940', fontSize: 39, lineHeight: 47, fontWeight: '800', letterSpacing: -1.7, marginTop: 25 },
+  heroCaption: { color: '#B3B4AC', fontSize: 12, marginTop: 1 },
+  heroDivider: { height: 1, backgroundColor: '#34352E', marginTop: 21, marginBottom: 16 },
+  heroBreakdown: { flexDirection: 'row', alignItems: 'center', gap: 24 },
+  breakdownItem: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 },
+  breakdownIcon: { width: 30, height: 30, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  incomeBreakdownIcon: { backgroundColor: '#1C2A20' },
+  expenseBreakdownIcon: { backgroundColor: '#2B201E' },
+  heroSmallLabel: { color: '#93958D', fontSize: 10 },
+  heroSmallValue: { color: '#F2F2ED', fontSize: 13, fontWeight: '700', marginTop: 4 },
   statsGrid: { flexDirection: 'row', gap: 12, marginTop: 12 },
-  statCard: { flex: 1, padding: 15, minHeight: 94, borderRadius: 18, backgroundColor: '#151613', borderWidth: 1, borderColor: '#272823' },
+  statCard: { flex: 1, padding: 15, minHeight: 94, borderRadius: 18, backgroundColor: '#171815', borderWidth: 1, borderColor: '#2D2E28' },
   statTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   statLabel: { color: '#92948C', fontSize: 11, fontWeight: '600', flexShrink: 1 },
   statIcon: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#22231F', alignItems: 'center', justifyContent: 'center' },
   statIconAccent: { backgroundColor: YELLOW },
   statValue: { color: '#F3F3EF', fontSize: 20, fontWeight: '700', marginTop: 10 },
   statValueAccent: { color: YELLOW },
-  goalCard: { backgroundColor: '#151613', borderRadius: 18, borderWidth: 1, borderColor: '#272823', padding: 16, marginTop: 12 },
+  goalCard: { backgroundColor: '#171815', borderRadius: 18, borderWidth: 1, borderColor: '#3A3420', padding: 16, marginTop: 12 },
   goalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   goalTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goalIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#29271A', alignItems: 'center', justifyContent: 'center' },
   goalTitle: { color: '#F3F3EF', fontSize: 13, fontWeight: '700' },
   goalSubtitle: { color: '#85877F', fontSize: 10, marginTop: 3 },
   goalPercent: { color: YELLOW, fontSize: 16, fontWeight: '800' },
-  progressTrack: { height: 7, borderRadius: 4, backgroundColor: '#30312B', marginTop: 17, overflow: 'hidden' },
+  progressTrack: { height: 8, borderRadius: 5, backgroundColor: '#30312B', marginTop: 17, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: YELLOW, borderRadius: 4 },
   goalFootnote: { color: '#898B83', fontSize: 10, marginTop: 10 },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 25, marginBottom: 12 },
-  sectionTitle: { color: '#F1F1ED', fontSize: 15, fontWeight: '700', letterSpacing: -0.2 },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 27, marginBottom: 13 },
+  sectionTitle: { color: '#F4F4EF', fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
   textAction: { color: YELLOW, fontSize: 11, fontWeight: '700' },
   quickActions: { flexDirection: 'row', gap: 11 },
-  actionButton: { flex: 1, minHeight: 55, borderRadius: 15, backgroundColor: '#171815', borderWidth: 1, borderColor: '#292A25', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 9 },
+  actionButton: { flex: 1, minHeight: 62, borderRadius: 17, backgroundColor: '#171815', borderWidth: 1, borderColor: '#30312B', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 9 },
   actionIconIncome: { width: 29, height: 29, borderRadius: 10, backgroundColor: YELLOW, alignItems: 'center', justifyContent: 'center' },
   actionIconExpense: { width: 29, height: 29, borderRadius: 10, backgroundColor: '#272823', alignItems: 'center', justifyContent: 'center' },
-  actionLabel: { color: '#E8E8E2', fontSize: 10, fontWeight: '700', flexShrink: 1 },
+  actionLabel: { color: '#F0F0EB', fontSize: 10, fontWeight: '800', flexShrink: 1 },
+  actionHint: { color: '#85877F', fontSize: 9, marginTop: 3 },
   listCard: { backgroundColor: '#151613', borderRadius: 18, borderWidth: 1, borderColor: '#272823', paddingHorizontal: 13 },
   entryRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#282923' },
   entryGlyph: { width: 36, height: 36, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
@@ -780,10 +799,12 @@ const styles = StyleSheet.create({
   emptyTitle: { color: '#EDEDE8', fontSize: 13, fontWeight: '700' },
   emptyCopy: { color: '#8B8D85', fontSize: 11, textAlign: 'center', lineHeight: 17, marginTop: 6, maxWidth: 260 },
   privacyNote: { color: '#777971', fontSize: 10, textAlign: 'center', marginTop: 19, marginBottom: 5 },
-  bottomBar: { height: 70, backgroundColor: '#10110F', borderTopWidth: 1, borderTopColor: '#252621', flexDirection: 'row', justifyContent: 'space-around', paddingTop: 9, paddingBottom: Platform.OS === 'ios' ? 16 : 8 },
-  tabButton: { alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 63 },
+  bottomBar: { height: 76, backgroundColor: '#10110F', borderTopWidth: 1, borderTopColor: '#252621', flexDirection: 'row', justifyContent: 'space-around', paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 16 : 8 },
+  tabButton: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 72 },
+  tabIconWrap: { width: 52, height: 34, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  tabIconWrapActive: { backgroundColor: '#29271A' },
   tabLabel: { color: '#777A74', fontSize: 9, fontWeight: '600' },
-  tabLabelActive: { color: YELLOW },
+  tabLabelActive: { color: YELLOW, fontWeight: '800' },
   pageHeading: { marginBottom: 21, paddingTop: 7 },
   pageEyebrow: { color: YELLOW, fontSize: 9, fontWeight: '800', letterSpacing: 1.6 },
   pageTitle: { color: '#F4F4EF', fontSize: 29, fontWeight: '800', letterSpacing: -0.7, marginTop: 7 },
