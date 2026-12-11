@@ -113,6 +113,7 @@ function SectionTitle({ title, action }: { title: string; action?: () => void })
 }
 
 function ActivityChart({ data }: { data: ChartPoint[] }) {
+  const [selectedPoint, setSelectedPoint] = useState<ChartPoint | null>(null);
   const maxValue = Math.max(1, ...data.flatMap((point) => [point.income, point.expenses]));
 
   return (
@@ -127,9 +128,31 @@ function ActivityChart({ data }: { data: ChartPoint[] }) {
           <Text style={styles.chartLegendText}>Despesas</Text>
         </View>
       </View>
+      {selectedPoint ? (
+        <View style={styles.chartDetails}>
+          <View style={styles.chartDetailsHeading}>
+            <Text style={styles.chartDetailsTitle}>{selectedPoint.label}</Text>
+            <Text style={styles.chartDetailsProfit}>
+              Lucro {currency(selectedPoint.income - selectedPoint.expenses)}
+            </Text>
+          </View>
+          <View style={styles.chartDetailsValues}>
+            <Text style={[styles.chartDetailValue, styles.incomeText]}>Ganhos {currency(selectedPoint.income)}</Text>
+            <Text style={[styles.chartDetailValue, styles.expenseText]}>Despesas {currency(selectedPoint.expenses)}</Text>
+          </View>
+        </View>
+      ) : (
+        <Text style={styles.chartTapHint}>Toque em um dia para ver os valores</Text>
+      )}
       <View style={styles.chartPlot}>
         {data.map((point) => (
-          <View key={point.label} style={styles.chartColumn}>
+          <Pressable
+            key={point.label}
+            style={styles.chartColumn}
+            onPress={() => setSelectedPoint(point)}
+            accessibilityRole="button"
+            accessibilityLabel={`Ver valores de ${point.label}`}
+          >
             <View style={styles.chartBars}>
               <View
                 style={[
@@ -146,8 +169,8 @@ function ActivityChart({ data }: { data: ChartPoint[] }) {
                 ]}
               />
             </View>
-            <Text style={styles.chartLabel}>{point.label}</Text>
-          </View>
+            <Text style={[styles.chartLabel, selectedPoint?.label === point.label && styles.chartLabelSelected]}>{point.label}</Text>
+          </Pressable>
         ))}
       </View>
     </View>
@@ -1003,6 +1026,13 @@ const styles = StyleSheet.create({
   incomeChartDot: { backgroundColor: '#8DD7A1' },
   expenseChartDot: { backgroundColor: '#F08D83' },
   chartLegendText: { color: '#A2A49C', fontSize: 9, fontWeight: '600' },
+  chartTapHint: { color: '#74766F', fontSize: 9, marginTop: 13 },
+  chartDetails: { backgroundColor: '#201F18', borderWidth: 1, borderColor: '#373323', borderRadius: 13, padding: 11, marginTop: 12 },
+  chartDetailsHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  chartDetailsTitle: { color: '#F2F2ED', fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
+  chartDetailsProfit: { color: YELLOW, fontSize: 10, fontWeight: '800' },
+  chartDetailsValues: { flexDirection: 'row', flexWrap: 'wrap', gap: 13, marginTop: 7 },
+  chartDetailValue: { fontSize: 9, fontWeight: '700' },
   chartPlot: { height: 137, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'space-between', marginTop: 13 },
   chartColumn: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 7 },
   chartBars: { height: 111, width: '76%', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 3, borderBottomWidth: 1, borderBottomColor: '#33342D' },
@@ -1010,6 +1040,7 @@ const styles = StyleSheet.create({
   incomeChartBar: { backgroundColor: '#8DD7A1' },
   expenseChartBar: { backgroundColor: '#F08D83' },
   chartLabel: { color: '#8E9088', fontSize: 9, fontWeight: '600', textTransform: 'capitalize' },
+  chartLabelSelected: { color: YELLOW, fontWeight: '800' },
   reportHint: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 15, backgroundColor: '#201F18', marginTop: 10 },
   reportHintText: { color: '#B3B4AC', fontSize: 11, lineHeight: 17, flex: 1 },
   settingsCard: { backgroundColor: '#171815', borderRadius: 19, borderWidth: 1, borderColor: '#292A25', padding: 17, marginBottom: 12 },
